@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Sternfinder</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+<meta name="description" content="Einen Stern per Koordinaten finden, benennen und am Himmel wiederfinden.">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0a0f1f">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Sternfinder">
+<meta name="format-detection" content="telephone=no">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="sky" class="tab on" aria-label="Himmel">
+  <video id="video" playsinline muted autoplay></video>
+  <canvas id="canvas" aria-label="Sternkarte. Ziehen zum Umsehen, zwei Finger zum Zoomen."></canvas>
+  <div id="top">
+    <button id="timeChip" class="chip"></button>
+    <button id="searchBtn" class="chip" aria-label="Stern oder Sternbild suchen"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg>Suchen</button>
+  </div>
+  <div id="timePanel" hidden>
+    <input id="timeRange" type="range" min="-720" max="720" step="5" value="0" aria-label="Zeit verschieben">
+    <div class="row"><input id="timeInput" type="datetime-local" aria-label="Datum und Uhrzeit"><button id="timeNow" class="btn small">Jetzt</button></div>
+  </div>
+  <div id="hint" role="status" hidden></div>
+  <div id="tools">
+    <button id="camBtn" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg><span>Kamera</span></button>
+    <button id="gyroBtn" aria-pressed="false"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="m15.5 8.5-2 5-5 2 2-5z"/></svg><span>Folgen</span></button>
+    <button id="redBtn" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M19 14.5A7.5 7.5 0 0 1 9.5 5a7.5 7.5 0 1 0 9.5 9.5z"/></svg><span>Rotlicht</span></button>
+  </div>
+  <div id="card" hidden></div>
+  <button id="start" class="btn primary" hidden>Handy zum Himmel halten</button>
+</main>
+<section id="mine" class="tab page" aria-label="Meine Sterne"></section>
+<section id="today" class="tab page" aria-label="Heute"></section>
+<section id="cons" class="tab page" aria-label="Sternbilder"></section>
+<nav id="nav">
+  <button data-tab="sky" class="on"><svg viewBox="0 0 24 24"><path d="M12 3.5 14 10l6.5 2-6.5 2-2 6.5L10 14l-6.5-2L10 10z"/></svg>Himmel</button>
+  <button data-tab="mine"><svg viewBox="0 0 24 24"><path d="m12 4 2.5 5.3 5.8.7-4.3 4 1.1 5.8L12 17l-5.1 2.8L8 14 3.7 10l5.8-.7z"/></svg>Meine Sterne</button>
+  <button data-tab="today"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.5 2"/></svg>Heute</button>
+  <button data-tab="cons"><svg viewBox="0 0 24 24"><path d="m5 17 4-9 6 3 4-6"/><circle cx="5" cy="17" r="1.6"/><circle cx="9" cy="8" r="1.6"/><circle cx="15" cy="11" r="1.6"/><circle cx="19" cy="5" r="1.6"/></svg>Sternbilder</button>
+</nav>
+<dialog id="sheet"><div id="sheetBody" tabindex="-1"></div></dialog>
+<div id="toast" role="status"></div>
+<div id="red" hidden></div>
+<div id="loading">Sternkatalog wird geladen …</div>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

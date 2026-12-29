@@ -1,0 +1,29 @@
+Sternfinder: Datenquellen und Lizenzen
+
+1) Sterne (data/stars.bin, data/names.json)
+HYG-Datenbank v4.1, David Nash / astronexus, https://github.com/astronexus/HYG-Database
+Lizenz: CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/
+Bearbeitet: Spalten ausgewählt, umgerechnet und in ein Binärformat gebracht. Die abgeleiteten Dateien stehen unter derselben Lizenz.
+
+2) Offizielle Sternnamen (data/names.json)
+IAU Catalog of Star Names, IAU Working Group on Star Names, Stand 2022
+https://www.iau.org/public/themes/naming_stars/  Lizenz: CC BY 4.0. Bearbeitet: mit HYG zusammengeführt.
+
+3) Missweisung (data/wmm2025.json)
+World Magnetic Model 2025, NOAA/NCEI und British Geological Survey, gemeinfrei.
+
+4) Sternbildlinien und -namen (data/constellations.json), bearbeitet, aus d3-celestial
+https://github.com/ofrohn/d3-celestial
+
+Copyright (c) 2015, Olaf Frohn
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution.
+
+3. Neither the name of the copyright holder nor the names of its contributors may be used to endorse or promote products derived from this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.

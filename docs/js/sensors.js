@@ -1,0 +1,65 @@
+// Blickrichtung aus Lagesensor + Kompass.
+// iOS: alpha hat keinen festen Nordbezug, webkitCompassHeading ist magnetisch und nur bei flach
+// gehaltenem Gerät eindeutig. Daher: Nord-Versatz bei flacher Haltung bestimmen, danach trägt der Kreisel.
+import { D2R, R2D, norm180, norm360 } from './astro.js';
+const { sin, cos, hypot } = Math;
+export const sens = { on: false, has: false, north: false, accuracy: null, offset: 0, cal: 0, decl: 0, f: [0, 1, 0], u: [0, 0, 1] };
+let raw = null, lastT = 0, absolute = false;
+
+/** Geräteachsen in Ost/Nord/Oben: rechts x, oben y, aus dem Bildschirm z */
+export function axes(a, b, g) {
+  a *= D2R; b *= D2R; g *= D2R;
+  const cA = cos(a), sA = sin(a), cB = cos(b), sB = sin(b), cG = cos(g), sG = sin(g);
+  return { x: [cA * cG - sA * sB * sG, cG * sA + cA * sB * sG, -cB * sG], y: [-cB * sA, cA * cB, sB], z: [cA * sG + cG * sA * sB, sA * sG - cA * cG * sB, cB * cG] };
+}
+export const turn = (v, deg) => { const o = deg * D2R, c = cos(o), s = sin(o); return [v[0] * c + v[1] * s, -v[0] * s + v[1] * c, v[2]]; };
+
+export function onOrientation(e, now = performance.now()) {
+  if (e.alpha == null || e.beta == null) return;
+  if (absolute && e.type !== 'deviceorientationabsolute') return;
+  if (e.type === 'deviceorientationabsolute') absolute = true;
+  const dt = Math.min(1, (now - lastT) / 1000); lastT = now;
+  raw = { a: e.alpha, b: e.beta, g: e.gamma }; sens.has = true;
+  if (typeof e.webkitCompassHeading === 'number') {
+    sens.accuracy = e.webkitCompassAccuracy;
+    const flat = Math.abs(e.beta) < 50 && Math.abs(e.gamma) < 40, semi = e.beta >= 50 && e.beta < 75 && Math.abs(e.gamma) < 25;
+    if (e.webkitCompassAccuracy >= 0 && (flat || (semi && !sens.north))) {
+      const off = e.webkitCompassHeading + e.alpha;
+      const d = norm180(off - sens.offset);
+      if (!sens.north) sens.offset = norm360(off);
+      else sens.offset = norm360(sens.offset + d * Math.min(1, dt / (Math.abs(d) > 15 ? .4 : 1.5)));
+      if (flat) { if (!sens.north) sens.cal = 0; sens.north = true; } // Handkorrektur galt nur für den geratenen Norden
+    }
+  } else if (absolute || e.absolute) { sens.offset = 0; sens.north = true; }
+}
+/** Pro Bild aufrufen: geglättete Blickrichtung f und Bildschirm-oben u */
+export function updateView() {
+  if (!raw) return false;
+  const A = axes(raw.a, raw.b, raw.g), yaw = sens.offset + sens.decl + sens.cal;
+  const ang = (globalThis.screen?.orientation?.angle ?? globalThis.orientation ?? 0) * D2R;
+  const up = A.y.map((v, i) => v * cos(ang) + A.x[i] * sin(ang));
+  const f = turn(A.z.map(v => -v), yaw), u = turn(up, yaw);
+  const diff = hypot(...f.map((v, i) => v - sens.f[i])) + hypot(...u.map((v, i) => v - sens.u[i]));
+  const k = Math.min(1, .1 + diff * 5);
+  let F = sens.f.map((v, i) => v + (f[i] - v) * k), U = sens.u.map((v, i) => v + (u[i] - v) * k);
+  if (diff > 1.5) { F = f; U = u; }
+  const n = hypot(...F); F = F.map(v => v / n);
+  const d = F[0] * U[0] + F[1] * U[1] + F[2] * U[2]; U = U.map((v, i) => v - d * F[i]);
+  const m = hypot(...U); sens.f = F; sens.u = U.map(v => v / m);
+  return true;
+}
+/** Muss aus einem Fingertipp heraus aufgerufen werden (iOS). */
+export async function startSensors() {
+  if (sens.on) return 'ok';
+  const D = globalThis.DeviceOrientationEvent;
+  if (!D) return 'fehlt';
+  if (typeof D.requestPermission === 'function') {
+    try { if (await D.requestPermission() !== 'granted') return 'abgelehnt'; } catch { return 'abgelehnt'; }
+  }
+  if ('ondeviceorientationabsolute' in globalThis) addEventListener('deviceorientationabsolute', onOrientation);
+  addEventListener('deviceorientation', onOrientation);
+  sens.on = true;
+  await new Promise(r => { const t0 = Date.now(), w = () => sens.has || Date.now() - t0 > 1500 ? r() : setTimeout(w, 50); w(); });
+  if (!sens.has) { removeEventListener('deviceorientation', onOrientation); removeEventListener('deviceorientationabsolute', onOrientation); sens.on = false; return 'fehlt'; }
+  return 'ok';
+}
