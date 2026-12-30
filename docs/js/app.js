@@ -176,13 +176,26 @@ function align() {
   alignT = 0; $('#cAlign').textContent = 'Kompass ausrichten';
   const a = A.altAz(enuOf(st.sel)), b = A.altAz(view.f); lockAlign(A.norm180(a.az - b.az), a.alt - b.alt); dirty = true; toast('Ausgerichtet. Gilt, bis du die App verlässt.');
 }
+/** Sonnenschutz: zählt immer die echte Uhrzeit, auch wenn eine andere eingestellt ist */
+let sunC = { t: 0 };
+function realSun() {
+  const t = Date.now(), k = st.loc.lat + '|' + st.loc.lon; if (sunC.k !== k || Math.abs(t - sunC.t) > 5000) sunC = { k, t, e: A.refract(A.mul(A.enuMatrix(t, st.loc.lat, st.loc.lon), A.sunDate(t).v)) };
+  return sunC.e;
+}
+const sunUp = () => realSun()[2] > -.015;
+function sunNear() {
+  if (!sunUp()) return false; const s = realSun(); if (st.follow && A.sepDeg(view.f, s) < 25) return true;
+  if (!st.sel || st.sim !== null) return false; const e = enuOf(st.sel); return e[2] > 0 && A.sepDeg(e, s) < 25;
+}
 function hints() {
   const h = $('#hint'); let t = '';
   if (!$('#timePanel').hidden) t = '';
+  else if (sunNear()) t = '<b>Achtung, Sonne in der Nähe.</b> Nie hineinschauen, schon gar nicht mit Fernglas oder Teleskop. Das kann sofort die Augen schädigen.';
   else if (st.follow && !sens.north && sens.accuracy < 0 && sens.accuracy !== null) t = 'Der Kompass liefert keine Richtung. Prüfe in den iPhone-Einstellungen: Datenschutz, Ortungsdienste, Systemdienste, Kompasskalibrierung.';
   else if (st.follow && !sens.north) t = 'Halte das Handy kurz flach wie einen Kompass, dann wieder hoch zum Himmel.';
   else if (st.follow && !sens.locked && sens.accuracy > 25) t = `Kompass ungenau (±${Math.round(sens.accuracy)}°). Bewege das Handy in einer Acht, weg von Metall.`;
   else if (sens.locked && st.follow) t = `Von Hand ausgerichtet <button data-a="uncal">Zurücksetzen</button>`;
+  else if (st.follow && sunUp()) t = 'Es ist Tag: Fernglas und Teleskop erst nach Sonnenuntergang benutzen.';
   if (h.dataset.t !== t) { h.dataset.t = t; h.innerHTML = t; h.hidden = !t; }
 }
 async function follow(on) {
@@ -286,7 +299,7 @@ function rToday() {
   const pl = A.PLANETS.map(name => ({ type: 'planet', name })), cs = cat.cons.filter(c => c.rank < 3).map(c => ({ o: { type: 'con', id: c.id }, c })).map(x => ({ ...x, p: plan(x.o) })).filter(x => x.p.ok && x.p.alt > 30).sort((a, b) => a.c.rank - b.c.rank || b.p.alt - a.p.alt).slice(0, 10);
   $('#today').innerHTML = `<h1>${st.sim ? 'Nacht vom ' + dm(n.t[0]) : 'Heute Nacht'}</h1>${simLine()}
   <p class="big">${n.level === null ? 'Heute wird es hier nicht dunkel.' : `${lv} von ${hm(n.darkFrom)} bis ${hm(n.darkTo)} Uhr.`} ${m.illum > .6 ? `Der Mond ist zu ${Math.round(m.illum * 100)} % hell und überstrahlt schwache Sterne, solange er am Himmel steht.` : m.illum < .25 ? 'Der Mond stört kaum: gut für schwache Sterne.' : `Mond ${Math.round(m.illum * 100)} % beleuchtet.`}</p>
-  <p class="sm dim">${n.sunset ? `Sonnenuntergang ${hm(n.sunset)}, Aufgang ${hm(n.sunrise)}. ` : ''}Ob Wolken da sind, weiß die App nicht.</p>${locLine()}
+  <p class="sm dim">${n.sunset ? `Sonnenuntergang ${hm(n.sunset)}, Aufgang ${hm(n.sunrise)}. ` : ''}Ob Wolken da sind, weiß die App nicht. Fernglas und Teleskop nie in die Nähe der Sonne richten: Das kann sofort die Augen schädigen.</p>${locLine()}
   ${st.stars.length ? `<h2>Meine Sterne</h2>${rows(st.stars.map(s => { const o = { type: 'own', id: s.id }; return item(o, s.name, esc(gearOf(info(o))), best(plan(o))); }))}` : ''}
   <h2>Mond und Planeten</h2>${rows([{ type: 'moon' }, ...pl].map(o => { const f = info(o), p = plan(o); return item(o, f.title, o.type === 'moon' ? moonWord(m) : f.mag < 1 ? 'hell, mit bloßem Auge' : 'mit bloßem Auge', o.type === 'moon' ? moonTimes(p) : best(p)); }))}
   <h2>Raumstationen: sichtbare Überflüge</h2>${(() => { const l = sats.list.filter(s => s.std < 0).flatMap(s => stationPasses(s).map(p => ({ s, p }))).sort((a, b) => a.p.from - b.p.from); return l.length ? rows(l.slice(0, 6).map(x => passRow(x.s, x.p))) + `<p class="sm dim" style="margin-top:8px">Sieht aus wie ein heller Stern, der zügig und ohne Blinken zieht.${satAge()}</p>` : `<p class="dim">In den nächsten 7 Tagen ist hier keiner bei dunklem Himmel zu sehen.${satAge()}</p>`; })()}
@@ -328,7 +341,7 @@ function detail(o) {
   const n = i >= 0 ? starName(i) : null;
   sheet(`<h1>${esc(f.title)}</h1><p class="dim">${esc(f.sub)}</p>${f.own?.note ? `<p style="white-space:pre-line">${esc(f.own.note)}</p>` : ''}
   ${n?.official ? `<p class="sm dim">Offizieller Name der Internationalen Astronomischen Union${n.latin ? ` (dort: ${esc(n.latin)})` : ''}.</p>` : ''}
-  <p class="big">${esc(o.type === 'moon' ? nowLine(o) : p.head)}.</p><p class="dim">${esc(o.type === 'moon' ? '' : p.long)} ${o.type === 'moon' ? '' : esc(nowLine(o)) + '.'}${p.rs.always ? ' Geht hier nie unter.' : ''}</p>
+  <p class="big">${esc(o.type === 'moon' ? nowLine(o) : p.head)}.</p><p class="dim">${esc(o.type === 'moon' ? '' : p.long)} ${o.type === 'moon' ? '' : esc(nowLine(o)) + '.'}${p.rs.always ? ' Geht hier nie unter.' : ''}</p>${sunUp() ? '<p class="sm dim">Gerade ist es Tag. Fernglas und Teleskop erst nach Sonnenuntergang benutzen, nie in die Nähe der Sonne richten.</p>' : ''}
   <div class="acts"><button class="btn primary" data-a="show">Am Himmel zeigen</button>${p.t && p.alt > 0 && o.type !== 'moon' && Math.abs(p.t - now()) > 6e5 ? `<button class="btn" data-a="showbest" data-t="${p.t}">Ansicht um ${hm(p.t)}</button>` : ''}</div>
   ${m ? `<h2>Beste Monate: ${P.monthText(m.best)}</h2><div class="months" role="img" aria-label="Größte Höhe am Abend je Monat">${m.alt.map((a, k) => `<div class="${m.best[k] ? 'best' : ''} ${k === M ? 'now' : ''}"><i style="height:${Math.max(0, a) / 90 * 88}px"></i>${'JFMAMJJASOND'[k]}</div>`).join('')}</div><p class="sm dim">Balken: größte Höhe abends bis Mitternacht.${m.best.some(Boolean) && !m.best[M] && p.ok ? seasonTip(p) : ''}</p>` : ''}
   <dl>${rows.map(r => `<dt>${r[0]}</dt><dd>${r[1]}</dd>`).join('')}</dl>
@@ -438,6 +451,6 @@ function wire() {
 (async () => {
   const extra = async (f, kind, use) => { try { const r = await fetch(f); if (r.ok) use(await r[kind]()); } catch (e) { console.warn(f, e); } };
   const more = [extra('data/ephem.bin', 'arrayBuffer', A.setEphem), extra('data/dso.json', 'json', initDso), extra('data/sats.json', 'json', d => { const s = store.get('bahnen', null), x = s && s.at > d.at ? s : d; setSats(x.rows, x.at); })];
-  try { await loadCatalog(); await Promise.all(more); } catch (e) { console.error(e); registerSW(); $('#loading').innerHTML = '<div>Der Sternkatalog konnte nicht geladen werden. Prüfe die Internetverbindung.<br><br><button class="btn" onclick="location.reload()">Neu laden</button></div>'; return; }
+  try { await loadCatalog(); await Promise.all(more); } catch (e) { console.error(e); registerSW(); $('#loading').innerHTML = '<div>Der Sternkatalog konnte nicht geladen werden. Prüfe die Internetverbindung.<br><br><button class="btn">Neu laden</button></div>'; $('#loading button').onclick = () => location.reload(); return; }
   st.stars.forEach(prep); Object.assign(Sky.layers, store.get('ebenen', {})); const redraw = () => { dirty = true; }; onTile(redraw); initBg($('#bg'), redraw); Sky.initSky($('#canvas')); for (const w of [window, window.visualViewport]) w?.addEventListener('resize', () => { dirty = true; }); gestures(); wire(); setDecl(); Sky.lookAt(35, 180); $('#start').hidden = !touch; chip(); $('#loading').remove(); document.body.dataset.tab = 'sky'; requestAnimationFrame(frame); setTimeout(registerSW, 500); setTimeout(refreshSats, 1500);
 })();
