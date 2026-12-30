@@ -84,3 +84,4 @@ a{color:var(--gold)}
 body[data-tab=sky]>#toast{bottom:auto;top:calc(env(safe-area-inset-top) + 140px)}
 .red #sheetBody::after{content:'';position:absolute;inset:0;background:#f20;mix-blend-mode:multiply;pointer-events:none;z-index:99}
 .red #sheet #toast{background:#300;color:#f20}
+#timeChip{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;display:block}#searchBtn{flex:none}

@@ -1,14 +1,20 @@
 import * as A from './astro.js';
 import * as P from './plan.js';
-import { cat, loadCatalog, starName, starVec, nearest, conAt, colorWord, search } from './catalog.js';
+import { cat, loadCatalog, starName, starVec, nearest, conAt, colorWord, helper, search } from './catalog.js';
 import { sens, startSensors, updateView } from './sensors.js';
 import * as Sky from './sky.js';
 const $ = s => document.querySelector(s), { view } = Sky;
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const de = (n, d = 1) => n.toLocaleString('de-DE', { minimumFractionDigits: d, maximumFractionDigits: d });
 const store = { get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } } };
-const CITIES = { München: [48.14, 11.58], Berlin: [52.52, 13.4], Hamburg: [53.55, 9.99], Köln: [50.94, 6.96], 'Frankfurt am Main': [50.11, 8.68], Stuttgart: [48.78, 9.18], Leipzig: [51.34, 12.37], Wien: [48.21, 16.37], Zürich: [47.37, 8.54] };
-const st = { loc: store.get('ort', { lat: 48.14, lon: 11.58, name: 'München', guess: true }), stars: store.get('sterne', []), sim: null, follow: false, sel: null, tab: 'sky', stream: null, M: null };
+const HOME = { lat: 47.698, lon: 9.062, name: 'Insel Reichenau' };
+// Fest eingebauter Stern von der Urkunde: immer in der Liste, nicht löschbar
+const PINNED = { id: 'urkunde', name: 'Salimba', note: '', ra: (18 + 15 / 60 + 15.8 / 3600) * 15, dec: 54 + 8 / 60 + 27.4 / 3600 };
+const isPinned = s => A.sepDeg(A.vec(s.ra, s.dec), A.vec(PINNED.ra, PINNED.dec)) < 5 / 3600;
+/** Selbst gespeicherte Fassung (mit Notiz) behalten, sonst die eingebaute; immer an erster Stelle */
+const withPinned = l => { const p = l.find(isPinned); return [p || { ...PINNED }, ...l.filter(s => s !== p && !isPinned(s))]; };
+const CITIES = { 'Insel Reichenau': [HOME.lat, HOME.lon], Konstanz: [47.66, 9.18], München: [48.14, 11.58], Berlin: [52.52, 13.4], Hamburg: [53.55, 9.99], Köln: [50.94, 6.96], 'Frankfurt am Main': [50.11, 8.68], Stuttgart: [48.78, 9.18], Leipzig: [51.34, 12.37], Wien: [48.21, 16.37], Zürich: [47.37, 8.54], London: [51.51, -.13], Paris: [48.86, 2.35], Madrid: [40.42, -3.7], Rom: [41.9, 12.5], Athen: [37.98, 23.73], 'New York': [40.71, -74.01], 'San Francisco': [37.77, -122.42], Bangkok: [13.76, 100.5], Tokio: [35.68, 139.69], Kapstadt: [-33.92, 18.42], Sydney: [-33.87, 151.21] };
+const st = { loc: (l => l && !l.guess ? l : HOME)(store.get('ort', null)), stars: withPinned(store.get('sterne', [])), sim: null, follow: false, sel: null, tab: 'sky', stream: null, M: null };
 const now = () => st.sim ?? Date.now();
 
 // ---------- Zeiten ----------
@@ -62,13 +68,13 @@ function plan(o) {
 }
 function nowLine(o) {
   const a = A.altAz(enuOf(o)), t = st.sim ? 'Zu dieser Zeit' : 'Jetzt';
-  if (a.alt > 0) return `${t} ${Math.round(a.alt)}° hoch ${im(a.az)}`;
+  if (a.alt > 0) return `${t} ${Math.round(a.alt)}° hoch ${im(a.az)}` + (o.type !== 'moon' && A.mul(A.enuMatrix(now(), st.loc.lat, st.loc.lon), A.sunDate(now()).v)[2] > -.1 ? ', aber es ist zu hell' : '');
   const rs = plan(o).rs; if (rs.never) return 'Bleibt hier immer unter dem Horizont';
   return `${t} unter dem Horizont` + (rs.rise && rs.rise > now() ? `, geht ${when(rs.rise)} auf` : '');
 }
 
 // ---------- Himmel ----------
-let dirty = true, lastDraw = 0, bodies = null, cardT = 0;
+let alignT = 0, dirty = true, lastDraw = 0, bodies = null, cardT = 0;
 function setSel(o) { st.sel = o; dirty = true; renderCard(); }
 function aim(o) { // Karte auf das Objekt richten (ohne Sensor)
   const a = A.altAz(enuOf(o)); if (!st.follow) {
@@ -95,7 +101,7 @@ function frame(ts) {
 }
 function cardBox() { const c = $('#card'); return c.hidden ? null : { l: c.offsetLeft, t: c.offsetTop, r: c.offsetLeft + c.offsetWidth }; }
 function chip() {
-  const c = $('#timeChip'), l = st.loc.guess ? `${st.loc.name}?` : st.loc.name, x = st.sim ? `${dm(st.sim)} ${hm(st.sim)}` : `Jetzt · ${hm(Date.now())} · ${l}`;
+  const c = $('#timeChip'), l = st.loc.name, x = st.sim ? `${dm(st.sim)} ${hm(st.sim)}` : `${hm(Date.now())} · ${l}`;
   if (c.textContent !== x) c.textContent = x; c.classList.toggle('sim', !!st.sim);
 }
 function setSim(t) {
@@ -104,9 +110,10 @@ function setSim(t) {
   $('#timeRange').value = Math.max(-720, Math.min(720, Math.round((now() - Date.now()) / 6e4))); chip();
 }
 function renderCard() {
+  alignT = 0;
   const c = $('#card'), f = st.sel && info(st.sel); c.hidden = !f; if (!f) return;
   c.innerHTML = `<button class="x" aria-label="Auswahl schließen" data-a="unsel">✕</button><h3>${esc(f.title)}</h3><div class="sm dim">${esc(f.sub)}</div><div class="sm" id="cNow"></div><p class="go" id="cGo"></p>
-  <div class="row"><button class="btn small grow" data-a="detail">Wann &amp; Details</button><button class="btn small grow" data-a="aim" id="cAim">Zentrieren</button></div>`;
+  <div class="row"><button class="btn small grow" data-a="detail">Wann &amp; Details</button><button class="btn small grow" data-a="aim" id="cAim">Zentrieren</button><button class="btn small grow" data-a="align" id="cAlign" hidden>Kompass ausrichten</button></div>`;
   liveCard();
 }
 let nowC = { k: '', t: '' };
@@ -114,13 +121,20 @@ function liveCard() {
   if (!st.sel || $('#card').hidden || !$('#cGo')) return;
   const k = JSON.stringify(st.sel) + Math.floor(now() / 15e3) + st.loc.lat + st.loc.lon; if (nowC.k !== k) nowC = { k, t: nowLine(st.sel) };
   if ($('#cNow').textContent !== nowC.t) $('#cNow').textContent = nowC.t;
-  $('#cAim').hidden = st.follow; let t = '';
+  $('#cAim').hidden = st.follow; $('#cAlign').hidden = !(st.follow && st.sim === null && canAlign(st.sel)); let t = '';
   if (st.follow) {
     const e = enuOf(st.sel), g = Sky.guide(e), r = n => Math.round(Math.abs(n));
     if (g.d < 4) t = e[2] < 0 ? 'Genau hier, aber hinter dem Horizont' : 'Genau in der Bildmitte';
     else { const p = []; if (Math.abs(g.dAz) >= 2 && Math.abs(A.altAz(e).alt) < 85) p.push(`${r(g.dAz)}° nach ${g.dAz > 0 ? 'rechts' : 'links'}`); if (Math.abs(g.dAlt) >= 2) p.push(`${r(g.dAlt)}° ${g.dAlt > 0 ? 'höher' : 'tiefer'}`); t = p.join(', ') || 'Fast da'; }
   }
   if ($('#cGo').textContent !== t) $('#cGo').textContent = t;
+}
+/** Zum Ausrichten taugt nur, was man sicher erkennt und was nicht fast senkrecht steht */
+function canAlign(o) { const a = A.altAz(enuOf(o)).alt; return o.type !== 'con' && (info(o).mag ?? 9) < 2.5 && a > 3 && a < 70; }
+function align() {
+  if (Date.now() - alignT > 60000) { alignT = Date.now(); $('#cAlign').textContent = 'Jetzt im Kreis'; toast(`Halte den Kreis in der Bildmitte genau auf ${info(st.sel).title} am echten Himmel. Dann „Jetzt im Kreis“ tippen.`, 7000); return; }
+  alignT = 0; $('#cAlign').textContent = 'Kompass ausrichten';
+  sens.cal = A.norm180(sens.cal + A.altAz(enuOf(st.sel)).az - A.altAz(view.f).az); dirty = true; toast('Ausgerichtet. Gilt, bis du die App verlässt.');
 }
 function hints() {
   const h = $('#hint'); let t = '';
@@ -135,7 +149,7 @@ async function follow(on) {
   if (on) {
     const r = await startSensors();
     if (r !== 'ok') { toast(r === 'abgelehnt' ? 'Bewegungssensor nicht erlaubt. App schließen, neu öffnen und „Erlauben“ tippen.' : 'Kein Bewegungssensor gefunden. Du kannst den Himmel mit dem Finger ziehen.', 5000); on = false; }
-    else { setDecl(); if (st.loc.guess) locate(true); }
+    else setDecl();
   }
   st.follow = on; wake(); $('#gyroBtn').setAttribute('aria-pressed', on); $('#start').hidden = on || !touch; dirty = true;
   if (!on) { const a = A.altAz(view.f); Sky.lookAt(a.alt, a.az); }
@@ -213,14 +227,17 @@ function locate(quiet) {
 function go(t) { st.tab = t; document.body.dataset.tab = t; wake(); if (view.camera) { if (t !== 'sky') stopStream(); else if (!st.stream) camera(true); } document.querySelectorAll('.tab').forEach(x => x.classList.toggle('on', x.id === t)); document.querySelectorAll('#nav button').forEach(b => { b.classList.toggle('on', b.dataset.tab === t); b.setAttribute('aria-current', b.dataset.tab === t ? 'page' : 'false'); }); if (t === 'sky') { Sky.resize(); dirty = true; } else render(); }
 const item = (o, title, sub, right = '') => `<li><button class="item" data-o='${esc(JSON.stringify(o))}'><span class="g"><b>${esc(title)}</b><span class="sm dim">${sub}</span></span><span class="r">${right}</span></button></li>`;
 const best = p => p.ok ? `<span class="good">${hm(p.t)} Uhr</span><br>${Math.round(p.alt)}° ${A.direction(p.az)}` : `<span class="dim">${{ hell: 'zu hell', nie: 'nie sichtbar', tag: 'nur am Tag', vorbei: 'vorbei', tief: `nur ${Math.round(p.alt)}° hoch` }[p.reason]}</span>`;
-const locLine = () => `<button class="btn small" data-a="loc">Standort: ${esc(st.loc.name)}${st.loc.guess ? ' (angenommen)' : ''}</button>`;
+const locLine = () => `<button class="btn small" data-a="loc">Standort: ${esc(st.loc.name)} · ändern</button>${tzNote()}`;
+// Uhrzeiten sind Handyzeit; bei fernen Orten ausdrücklich dazusagen
+const tzNote = () => Math.abs(A.norm180(st.loc.lon + new Date(now()).getTimezoneOffset() / 4)) > 45 ? `<p class="sm dim" style="margin-top:8px">Alle Uhrzeiten sind die Zeit auf deinem Handy, nicht die Ortszeit dort.</p>` : '';
 const simLine = () => st.sim ? `<p><button class="btn small gold" data-a="unsim">Zeit verschoben: ${dm(st.sim)} ${hm(st.sim)} · Zurück zu jetzt</button></p>` : '';
 const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone, ios = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1), touch = matchMedia('(pointer: coarse)').matches;
 function render() { ({ mine: rMine, today: rToday, cons: rCons })[st.tab]?.(); }
 function rMine() {
   $('#mine').innerHTML = `<h1>Meine Sterne</h1>${simLine()}
+  <p class="dim">So siehst du sie heute Nacht von hier aus:</p>${locLine()}
   ${ios && !standalone ? `<div class="banner">Lege die App zuerst auf den Home-Bildschirm: Teilen-Symbol, dann „Zum Home-Bildschirm“. Sterne, die du hier in Safari speicherst, erscheinen dort nicht.</div>` : ''}
-  ${st.stars.length ? `<ul class="list">${st.stars.map(s => { const o = { type: 'own', id: s.id }; return item(o, s.name, esc(info(o).sub), best(plan(o))); }).join('')}</ul>` : `<p class="dim">Noch kein Stern gespeichert. Tippe die Koordinaten von deiner Urkunde ein, dann findest du ihn am Himmel wieder.</p>`}
+  <ul class="list">${st.stars.map(s => { const o = { type: 'own', id: s.id }; return item(o, s.name, esc(info(o).sub), best(plan(o))); }).join('')}</ul>
   <p style="margin-top:20px"><button class="btn primary wide" data-a="add">Stern hinzufügen</button></p>`;
 }
 function rToday() {
@@ -258,6 +275,9 @@ function detail(o) {
   if (f.con) { rows.push(['Hellster Stern', `${starName(f.con.top).title} (${de(f.con.mag)} mag)`]); }
   else if (o.type !== 'moon') { rows.push(['Womit sehen', f.mag === null ? 'Unbekannt. Im Katalog steht hier kein Stern, also ist er wohl nur mit Teleskop zu sehen.' : P.gear(f.mag).t]); if (f.mag !== null) rows.push(['Helligkeit', `${de(f.mag)} mag`]); }
   if (i >= 0) { if (cat.ly[i]) rows.push(['Entfernung', `ca. ${Math.round(cat.ly[i]).toLocaleString('de-DE')} Lichtjahre`]); const c = colorWord(i); if (c) rows.push(['Farbe', c]); if (cat.hip[i]) rows.push(['Katalog', `HIP ${cat.hip[i]}${cat.hd[i] ? `, HD ${cat.hd[i]}` : ''}`]); }
+  if (!f.con && !moving && (f.mag ?? 9) > 4.5) {
+    const h = helper(v, i), near = h.deg < 6; rows.push(['Hilfsstern', `${esc(starName(h.i).title)} (${de(cat.mag[h.i] / 100)} mag), ${de(h.deg)}° entfernt. ${near ? 'Beide passen zusammen in ein übliches Fernglasbild (6 bis 7°).' : 'Von dort aus weitersuchen.'}`]);
+  }
   if (f.dist) rows.push(['Entfernung', `${de(f.dist * 149.6, 0)} Mio. km`]);
   if (!f.con && !moving) rows.push(['Koordinaten', `${A.fmtRa(f.own ? f.own.ra : cat.ra[i])}<br>${A.fmtDec(f.own ? f.own.dec : cat.dec[i])}`]);
   if (!moving) { const L = Math.round(90 - Math.abs(rd.dec)); rows.push(['Zu sehen von', L < 1 ? 'nur einer Erdhalbkugel' : `überall ${rd.dec > 0 ? 'nördlich' : 'südlich'} von ${L}° ${rd.dec > 0 ? 'Süd' : 'Nord'}`]); }
@@ -268,7 +288,7 @@ function detail(o) {
   <div class="acts"><button class="btn primary" data-a="show">Am Himmel zeigen</button>${p.t && p.alt > 0 && o.type !== 'moon' && Math.abs(p.t - now()) > 6e5 ? `<button class="btn" data-a="showbest" data-t="${p.t}">So steht er um ${hm(p.t)}</button>`.replace('er um', f.con ? 'es um' : 'er um') : ''}</div>
   ${m ? `<h2>Beste Monate: ${P.monthText(m.best)}</h2><div class="months" role="img" aria-label="Größte Höhe am Abend je Monat">${m.alt.map((a, k) => `<div class="${m.best[k] ? 'best' : ''} ${k === M ? 'now' : ''}"><i style="height:${Math.max(0, a) / 90 * 88}px"></i>${'JFMAMJJASOND'[k]}</div>`).join('')}</div><p class="sm dim">Balken: wie hoch ${f.con ? 'es' : 'er'} abends bis Mitternacht steigt.${m.best.some(Boolean) && !m.best[M] && p.ok ? seasonTip(p) : ''}</p>` : ''}
   <dl>${rows.map(r => `<dt>${r[0]}</dt><dd>${r[1]}</dd>`).join('')}</dl>
-  ${f.own ? `<div class="acts"><button class="btn" data-a="edit">Bearbeiten</button><button class="btn warn" data-a="del">Löschen</button></div>` : o.type === 'star' ? `<div class="acts"><button class="btn" data-a="save">${n.official ? 'Zu meinen Sternen' : 'Benennen und speichern'}</button></div>` : ''}`);
+  ${f.own ? `<div class="acts"><button class="btn" data-a="edit">Bearbeiten</button>${isPinned(f.own) ? '' : '<button class="btn warn" data-a="del">Löschen</button>'}</div>` : o.type === 'star' ? `<div class="acts"><button class="btn" data-a="save">${n.official ? 'Zu meinen Sternen' : 'Benennen und speichern'}</button></div>` : ''}`);
 }
 function form(init = {}) {
   const edit = init.id ? init : null; let cur = init.ra !== undefined ? { ra: init.ra, dec: init.dec } : null, neg = init.dec < 0;
@@ -307,7 +327,7 @@ function form(init = {}) {
     const s = prep({ id: edit?.id || 's' + Date.now().toString(36), name, note: $('#fNote').value.trim(), ra: cur.ra, dec: cur.dec });
     const dup = !edit && st.stars.find(x => (official && x.hipIdx() === s.hipIdx()) || A.sepDeg(A.vec(x.ra, x.dec), A.vec(s.ra, s.dec)) < 5 / 3600);
     if (dup) { toast(`Den hast du schon als „${dup.name}“ gespeichert.`); return; }
-    const next = edit ? st.stars.map(x => x.id === s.id ? s : x) : [...st.stars, s];
+    const next = withPinned(edit ? st.stars.map(x => x.id === s.id ? s : x) : [...st.stars, s]); next.forEach(x => x.hipIdx || prep(x));
     if (!store.set('sterne', next)) { toast('Speichern hat nicht geklappt. Ist der private Modus an?', 5000); return; }
     st.stars = next; navigator.storage?.persist?.(); render(); if (st.sel) renderCard(); toast(`${name} gespeichert`); detail({ type: 'own', id: s.id });
   };
@@ -319,6 +339,7 @@ function locSheet() {
   <label for="lc">Oder Stadt wählen</label><select id="lc"><option value="">Bitte wählen</option>${Object.keys(CITIES).map(c => `<option${c === st.loc.name ? ' selected' : ''}>${c}</option>`).join('')}</select>
   <div class="row"><div><label for="la">Breite (Süd negativ)</label><input id="la" inputmode="text" value="${de(st.loc.lat, 2)}"></div><div><label for="lo">Länge (West negativ)</label><input id="lo" inputmode="text" value="${de(st.loc.lon, 2)}"></div></div>
   <div class="acts"><button class="btn wide" data-a="locset">Werte übernehmen</button></div>
+  <h2>Wie genau ist das?</h2><p class="sm dim">Die berechneten Positionen stimmen auf wenige Hundertstel Grad, knapp über dem Horizont auf etwa ein halbes Grad. Ungenau ist der Kompass im Handy: oft 5 bis 10° daneben, bei Metall mehr. Abhilfe: Mond oder hellen Stern antippen und „Kompass ausrichten“. Bist du über 50 km vom gewählten Ort entfernt, stell den Standort um.</p>
   <h2>Kamera-Bildwinkel</h2><p class="sm dim">Nur ändern, wenn Sterne am Bildrand nicht passen, obwohl die Mitte stimmt.</p><input type="range" id="cf" min="50" max="85" step="1" value="${store.get('kameraFov', 65)}" aria-label="Kamera-Bildwinkel"><p class="sm" id="cfv">${store.get('kameraFov', 65)}°</p>
   <h2>Quellen</h2><p class="sm dim">Sterne: HYG-Datenbank v4.1 (CC BY-SA 4.0). Sternbilder: d3-celestial (BSD). Offizielle Namen: IAU-Katalog, Stand 2022. Missweisung: World Magnetic Model 2025 (NOAA). Planetenbahnen: JPL. <a href="lizenzen.txt" target="_blank" rel="noopener">Lizenzen</a></p>`);
   $('#lc').onchange = e => { const c = CITIES[e.target.value]; if (c) { setLoc({ lat: c[0], lon: c[1], name: e.target.value }); closeSheet(); } };
@@ -334,7 +355,7 @@ function searchSheet() {
 let toastT; function toast(t, ms = 2800) { const e = $('#toast'), host = $('#sheet').open ? $('#sheet') : document.body; if (e.parentNode !== host) host.append(e); e.textContent = t; e.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => e.classList.remove('on'), ms); }
 
 const ACT = {
-  close: closeSheet, unsim: () => { setSim(null); render(); }, unsel: () => setSel(null), detail: () => detail(st.sel), aim: () => aim(st.sel), uncal: () => { sens.cal = 0; }, add: () => form(), loc: locSheet,
+  align, close: closeSheet, unsim: () => { setSim(null); render(); }, unsel: () => setSel(null), detail: () => detail(st.sel), aim: () => aim(st.sel), uncal: () => { sens.cal = 0; }, add: () => form(), loc: locSheet,
   show: () => showOnSky(st.cur), showbest: b => showOnSky(st.cur, +b.dataset.t), edit: () => form(ownRec(st.cur.id)), save: () => { const i = st.cur.i, n = starName(i); form({ ra: cat.ra[i], dec: cat.dec[i], name: n.official ? '' : n.proper }); },
   del: b => { if (b.dataset.sure) { const s = ownRec(st.cur.id); st.stars = st.stars.filter(x => x !== s); store.set('sterne', st.stars); if (same(st.sel, st.cur)) setSel(null); closeSheet(); render(); toast(`${s.name} gelöscht`); } else { b.dataset.sure = 1; b.textContent = 'Wirklich löschen?'; } },
   gps: async b => { b.disabled = true; b.textContent = 'Suche Standort …'; if (await locate()) { closeSheet(); toast('Standort übernommen'); } else { b.disabled = false; b.textContent = 'Meinen Standort verwenden'; } },

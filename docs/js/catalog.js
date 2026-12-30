@@ -51,6 +51,12 @@ export function conAt(v) {
   for (let i = 0; i < cat.n; i++) { const d = cat.x[i] * v[0] + cat.y[i] * v[1] + cat.z[i] * v[2]; if (d > bd) { bd = d; b = i; } }
   return cat.cons[cat.con[b]];
 }
+/** Heller Nachbarstern als Aufsuchhilfe */
+export function helper(v, self, maxMag = 300) {
+  let b = -1, bd = 180;
+  for (let i = 0; i < cat.n && cat.mag[i] <= maxMag; i++) { if (i === self) continue; const d = sepDeg(v, starVec(i)); if (d < bd) { bd = d; b = i; } }
+  return { i: b, deg: bd };
+}
 export function colorWord(i) {
   return { O: 'blau', B: 'bläulich-weiß', A: 'weiß', F: 'gelblich-weiß', G: 'gelb', K: 'orange', M: 'rötlich', C: 'tiefrot', N: 'tiefrot', S: 'rötlich' }[String.fromCharCode(cat.sp[i])] || '';
 }
