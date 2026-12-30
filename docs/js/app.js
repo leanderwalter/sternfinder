@@ -250,7 +250,10 @@ async function camera(on) {
     try {
       const s = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
       if (!camWant || st.tab !== 'sky' || document.hidden) { s.getTracks().forEach(t => t.stop()); if (!view.camera) camWant = false; return; }
-      stopStream(); st.stream = s; v.srcObject = s; view.zoom = 1; v.style.transform = ''; await v.play().catch(() => {}); if (st.stream !== s) { if (!st.stream && !view.camera) camWant = false; return; } // inzwischen beendet
+      stopStream(); st.stream = s; v.srcObject = s; view.zoom = 1; v.style.transform = ''; 
+      // Erst sichtbar machen, dann abspielen: Safari kann ein verstecktes Video hängen lassen, dann bliebe die Karte stehen
+      s.getVideoTracks()[0].onended = () => { if (st.stream === s) { camera(false); toast('Die Kamera wurde beendet. Tippe auf „Kamera“, um sie wieder zu starten.', 5000); } };
+      v.play().catch(e => { if (st.stream === s && e.name !== 'AbortError') toast('Das Kamerabild startet nicht. Tippe noch einmal auf „Kamera“.', 5000); });
     } catch (e) { camera(false); toast(e.name === 'NotAllowedError' ? 'Kamera nicht erlaubt. In den iPhone-Einstellungen freigeben.' : 'Kamera lässt sich nicht öffnen.', 5000); return; }
   } else stopStream();
   view.video = v; view.camera = on; view.camFov = camFov(); $('#sky').classList.toggle('cam', on); $('#camBtn').setAttribute('aria-pressed', on); dirty = true;
@@ -487,7 +490,7 @@ function wire() {
     if (b.dataset.a) ACT[b.dataset.a]?.(b); else if (b.dataset.tab) go(b.dataset.tab); else if (b.dataset.o) detail(JSON.parse(b.dataset.o)); else if (b.dataset.find) showOnSky(JSON.parse(b.dataset.find)); else if (b.dataset.pass) { const p = JSON.parse(b.dataset.pass); showOnSky(p.o, p.t); }
   });
   $('#sheet').addEventListener('click', e => { if (e.target !== $('#sheet')) return; if ($('#fSave') && [...document.querySelectorAll('#sheet input, #sheet textarea')].some(x => x.value.trim())) return; closeSheet(); }); // Eingetipptes nicht durch einen Tipp daneben verlieren
-  $('#start').onclick = () => follow(true); $('#gyroBtn').onclick = () => { if (st.follow) { if (view.camera) camera(false); follow(false); } else follow(true); };
+  $('#start').onclick = () => camera(true); $('#gyroBtn').onclick = () => { if (st.follow) { if (view.camera) camera(false); follow(false); } else follow(true); };
   $('#camBtn').onclick = () => camera(!view.camera); $('#searchBtn').onclick = searchSheet; $('#layBtn').onclick = layerSheet; $('#aimTag').onclick = () => { if (tagO) { setSel(tagO); $('#aimTag').hidden = true; } };
   $('#redBtn').onclick = e => { const r = $('#red'); r.hidden = !r.hidden; document.documentElement.classList.toggle('red', !r.hidden); e.currentTarget.setAttribute('aria-pressed', !r.hidden); };
   $('#timeChip').onclick = () => { $('#timePanel').hidden = !$('#timePanel').hidden; setSim(st.sim); };

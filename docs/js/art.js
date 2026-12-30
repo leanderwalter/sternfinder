@@ -5,7 +5,7 @@ void main(){t=a;vec3 d=normalize(p+ab);h=dot(d,up);
   z=dot(d,F);float w=cam>.5?z:(1.+z)*.5;gl_Position=vec4(dot(d,R)*S*2./res.x,dot(d,U)*S*2./res.y,0.,w);}`;
 const FS = `precision highp float;varying vec2 t;varying float z,h;uniform sampler2D s;uniform float A,hot,cam;
 void main(){if(z<(cam>.5?.05:-.6))discard;float l=max(texture2D(s,t).r-.035,0.)*1.5;
-  vec3 c=cam>.5?mix(vec3(.42,.64,1.),vec3(1.),clamp(l*1.1+hot*.15,0.,1.)):mix(vec3(.30,.50,.95),vec3(.90,.96,1.),clamp(l*.9+hot*.25,0.,1.));
+  vec3 c=cam>.5?vec3(mix(.72,1.,clamp(l*1.4+hot*.2,0.,1.))):mix(vec3(.30,.50,.95),vec3(.90,.96,1.),clamp(l*.9+hot*.25,0.,1.));
   float o=A*(h<0.?(cam>.5?.8:.5):1.);
   float body=smoothstep(.0,.16,l);
   float a=cam>.5?o*body*(.22+.78*l):o*l;
@@ -43,7 +43,7 @@ async function setup() {
  * Liefert 0, wenn nichts gezeichnet wurde, sonst 1, und 2, solange noch überblendet wird. */
 export function drawArt({ W, H, S, R, U, F, up, ab, fov, cam, on, hot }) {
   if (!gl || !ready) return 0; const k = Math.min(2, devicePixelRatio || 1), w = Math.round(W * k), h = Math.round(H * k);
-  if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; } gl.viewport(0, 0, w, h);   const near = Math.max(0, Math.min(1, (fov - 5) / 15)); const v = cam && on && near ? .45 : 0; gl.clearColor(.02 * v, .03 * v, .08 * v, v); gl.clear(gl.COLOR_BUFFER_BIT); if (!on || !near) return 0; // stark herangezoomt stören die Figuren
+  if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; } gl.viewport(0, 0, w, h);   const near = Math.max(0, Math.min(1, (fov - 5) / 15)); const v = cam && on && near ? .24 : 0; gl.clearColor(0, 0, 0, v); gl.clear(gl.COLOR_BUFFER_BIT); if (!on || !near) return 0; // stark herangezoomt stören die Figuren
   for (const [n, x] of Object.entries({ R, U, F, up, ab })) gl.uniform3fv(L[n], x); gl.uniform2f(L.res, W, H); gl.uniform1f(L.S, S); gl.uniform1f(L.cam, cam ? 1 : 0); gl.uniform1i(L.s, 0);
   const reach = Math.min(Math.PI, fov * Math.PI / 360 * 1.25); let moving = false;
   for (const f of figs) {

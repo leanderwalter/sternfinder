@@ -102,4 +102,4 @@ body[data-tab=sky]>#toast{bottom:auto;top:calc(env(safe-area-inset-top) + 140px)
 @media (max-height:640px) and (orientation:portrait){#sky:has(#gyroBtn[aria-pressed=true]) #card .sm{display:none}}
 #art{pointer-events:none}
 #aimTag{position:absolute;left:50%;top:calc(50% + 40px);transform:translateX(-50%);max-width:70%;border:0;background:none;color:#fff;text-align:center;padding:8px 14px;min-height:44px;text-shadow:0 0 6px #050814,0 1px 3px #050814,0 0 2px #050814}
-#aimTag b{display:block;font:600 24px/1.2 var(--serif)}#aimTag small{display:block;font-size:14px;color:#cfdcff}
+#aimTag b{display:block;font:600 24px/1.2 var(--serif)}#aimTag small{display:block;font-size:14px;color:#fff}

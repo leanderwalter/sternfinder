@@ -66,7 +66,7 @@ export function draw(s) {
     q.addColorStop(0, `rgb(${mix([7, 11, 26], [34, 62, 112])})`); q.addColorStop(1, `rgb(${mix([15, 22, 44], [66, 98, 146])})`); g.fillStyle = q; g.fillRect(0, 0, W, H);
   }
   const art = drawArt({ W, H, S, R, U, F, up, ab, fov, cam, on: layers.art, hot: [s.target?.con, s.hot] });
-  if (cam && !art) { g.fillStyle = 'rgba(5,8,20,.36)'; g.fillRect(0, 0, W, H); } // sonst dunkelt die Figuren-Ebene ab
+  if (cam && !art) { g.fillStyle = 'rgba(0,0,0,.2)'; g.fillRect(0, 0, W, H); } // sonst dunkelt die Figuren-Ebene ab
   // Kamera-Achsen in den Katalograum drehen, dann reichen drei Skalarprodukte je Stern
   const P = v => {
     let z = dot(v, F) + bF, a = dot(v, R) + bR, b = dot(v, U) + bU; const h = dot(v, up), q = bend(h); if (q) { z += q * (uF - h * z); a += q * (uR - h * a); b += q * (uU - h * b); }
@@ -86,8 +86,8 @@ export function draw(s) {
       const d = hypot(b[0] - a[0], b[1] - a[1]), t = d > 16 ? 5 / d : 0;
       g.moveTo(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t); g.lineTo(b[0] - (b[0] - a[0]) * t, b[1] - (b[1] - a[1]) * t);
     }
-    g.globalAlpha = below(c.v) ? low : 1; if (cam) { g.strokeStyle = 'rgba(5,10,30,.45)'; g.lineWidth = 4.5; g.stroke(); }
-    g.strokeStyle = hi ? 'rgba(255,205,120,.95)' : cam ? 'rgba(190,212,255,.95)' : 'rgba(132,160,226,.42)'; g.lineWidth = hi ? 2.2 : cam ? 1.6 : 1.1; g.stroke();
+    g.globalAlpha = below(c.v) ? low : 1; if (cam) { g.strokeStyle = 'rgba(0,0,0,.42)'; g.lineWidth = 4.5; g.stroke(); }
+    g.strokeStyle = hi ? 'rgba(255,205,120,.95)' : cam ? 'rgba(255,255,255,.95)' : 'rgba(132,160,226,.42)'; g.lineWidth = hi ? 2.2 : cam ? 1.6 : 1.1; g.stroke();
   }
   g.globalAlpha = 1;
   // Nebel, Haufen, Galaxien
@@ -161,7 +161,7 @@ export function draw(s) {
   if (layers.names) for (const [p, o, dim, r] of dl) if (o.name && (o.mag ?? 9) < limD - .6 || fov < 25) text(title(o), ...p, `400 12px ${SANS}`, 'rgba(255,214,214,.9)', { dx: r * .8 + 5, a: dim ? low : 1 });
   if (layers.names) for (const c of cat.cons) {
     if (dot(c.v, F) < cl || (fov > 90 && c.rank > 2) || c.id === s.hot) continue; const p = P(c.v); if (!inb(p)) continue;
-    text(c.de, ...p, `italic 500 ${c.rank === 1 ? 15 : 13}px ${SERIF}`, tc === c.id ? '#ffd592' : cam ? '#dbe6ff' : 'rgba(158,182,240,.9)', { center: true, a: below(c.v) ? low : 1 }); hits.push([...p, 6, { type: 'con', id: c.id }]);
+    text(c.de, ...p, `italic 500 ${c.rank === 1 ? 15 : 13}px ${SERIF}`, tc === c.id ? '#ffd592' : cam ? '#fff' : 'rgba(158,182,240,.9)', { center: true, a: below(c.v) ? low : 1 }); hits.push([...p, 6, { type: 'con', id: c.id }]);
   }
   stars(false);
   // Ziel
