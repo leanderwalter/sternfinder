@@ -47,10 +47,11 @@ export function tonight(night, v, { minAlt = 20, after = 0, sunLimit = night.lev
     let j = i, k = i; while (j + 1 < n && dark[j + 1] && alt[j + 1] >= minAlt) { j++; if (alt[j] > alt[k]) k = j; }
     windows.push({ from: t[i], to: t[j], top: k }); i = j;
   }
+  const live = windows.filter(w => w.to >= after); if (windows.length && !live.length) return { ...base, ok: false, reason: 'vorbei' };
   // Fast genauso gut, aber früher: dann lieber abends als um sechs Uhr morgens
-  const early = windows.find(w => alt[w.top] >= alt[b] - 10); if (early) b = early.top;
+  const early = live.find(w => alt[w.top] >= alt[b] - 10); if (early) b = early.top;
   const M = skyMatrix(t[b], night.lat, night.lon), moon = moonENU(t[b], night.lat, night.lon);
-  return { ...base, windows, t: t[b], alt: alt[b], az: altAz(mul(M, v)).az, ok: alt[b] >= minAlt, reason: alt[b] < minAlt ? 'tief' : '',
+  return { ...base, windows: live, t: t[b], alt: alt[b], az: altAz(mul(M, v)).az, ok: alt[b] >= minAlt, reason: alt[b] < minAlt ? 'tief' : '',
     moon: { up: moon.enu[2] > 0, illum: moon.illum, sep: sepDeg(mulT(M, moon.enu), v) } };
 }
 /** Mondauf- und -untergang: der Mond wandert, daher Position zu jedem Zeitpunkt neu */

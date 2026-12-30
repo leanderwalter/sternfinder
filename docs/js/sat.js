@@ -48,8 +48,8 @@ export function satState(s, ms, lat, lon, sun = sunDate(ms).v, E = enuMatrix(ms,
 export function passes(s, from, days, lat, lon) {
   const out = []; let cur = null, sunT = -1e18, dark = false, sun = null;
   for (let t = from, end = from + days * 864e5; t < end;) {
-    if (t - sunT > 3e5) { sunT = t; sun = sunDate(t).v; dark = mul(enuMatrix(t, lat, lon), sun)[2] < sin(-6 * D2R); }
-    if (!dark && !cur) { t += 3e5; continue; }
+    if (!dark || t - sunT > 3e5) { sunT = t; sun = sunDate(t).v; dark = mul(enuMatrix(t, lat, lon), sun)[2] < sin(-6 * D2R); }
+    if (!dark && !cur) { t += 3e4; continue; }
     const x = satState(s, t, lat, lon, sun); if (!x) break;
     if (dark && x.lit && x.enu[2] > sin(10 * D2R)) { const a = altAz(x.enu); cur ||= { from: t, azFrom: a.az, alt: -1 }; if (a.alt > cur.alt) Object.assign(cur, { alt: a.alt, az: a.az, top: t, mag: x.mag }); Object.assign(cur, { to: t, azTo: a.az, shadow: false }); }
     else if (cur) { cur.shadow = !x.lit; if (cur.to - cur.from >= 6e4 && cur.alt >= 15) out.push(cur); cur = null; }

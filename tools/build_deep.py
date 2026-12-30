@@ -57,4 +57,9 @@ DE2 = {'IC4703': 'Adlernebel', 'HCG92': 'Stephans Quintett', 'NGC4039': 'Antenne
 MAG2 = {'C41': 0.5, 'Mel111': 1.8, 'NGC4755': 4.2}  # fehlen in OpenNGC, Literaturwerte
 for x in ds:
     x[2] = DE2.get(x[0], x[2]); x[7] = MAG2.get(x[0]) if x[7] is None else x[7]
+MAG3 = {'IC2602': 1.9, 'NGC5139': 3.9, 'M10': 6.6, 'M8': 4.6, 'NGC253': 7.2}  # OpenNGC-Werte falsch oder leer, Literaturwerte
+ds = [x for x in ds if x[0] != 'C14']  # doppelt mit h und chi Persei
+for x in ds:
+    x[7] = MAG3.get(x[0], x[7]); x[1] = 'C14' if x[0] == 'NGC869' else x[1]
+ds.sort(key=lambda l: (l[7] if l[7] is not None else 20))
 json.dump(ds, open(os.path.join(out, 'dso.json'), 'w', encoding='utf-8'), ensure_ascii=False, separators=(',', ':'))

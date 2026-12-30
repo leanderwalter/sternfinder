@@ -210,6 +210,8 @@ function clean(t) {
   return t.replace(/[ʰᵐˢʜ]/g, c => SUPER[c]).replace(/[′’‘´`ʹ]/g, "'").replace(/''/g, '"').replace(/[″“”„ʺ]/g, '"')
     .replace(/[º˚]/g, '°').replace(/[−–—‐‑]/g, '-').replace(/＋/g, '+').replace(/[\u00a0\u2000-\u200b\n\r\t]/g, ' ')
     .replace(/(\d),(\d)/g, '$1.$2').toUpperCase()
+    // Texterkennung: I oder l statt 1, O statt 0, wenn sie direkt an einer Ziffer kleben
+    .replace(/(?<![A-ZÄÖÜ])[IL](?=[IL]?\d)|(?<=\d)[IL](?=[\s.\dIL°'"HMS]|$)/g, '1').replace(/(?<![A-ZÄÖÜ])O(?=\d)|(?<=\d)O(?=[\s.\d°'"HMS]|$)/g, '0')
     .replace(/STUNDEN|STUNDE|STD\b|HOURS?|HRS?\b/g, 'H').replace(/MINUTEN|MINUTES?|MIN\b/g, 'M').replace(/SEKUNDEN|SEKUNDE|SECONDS?|SEK\b|SEC\b/g, 'S')
     .replace(/GRAD|DEGREES?|DEG\b/g, '°');
 }
@@ -229,7 +231,8 @@ const val = r => r.map(t => t?.v ?? 0);
  * Die Reihenfolge der Einheiten ist egal. Ergebnis in Grad oder {error}.
  */
 export function parseCoords(text) {
-  const t = clean(text || '')
+  const c0 = clean(text || ''); if (/[+-]S\d|\d[SB](?=[HM](?![A-Z]))|\dS\.\d|\dB(?!1950|2000)/.test(c0)) return { error: 'format' }; // S statt 5, B statt 8: lieber nachfragen als raten
+  const t = c0
     .replace(/\(?(?:\b(?:EPOCHE?|EQUINOX)|ÄQUINOKTIUM)?\s*\b[JB](?:2000|1950)(?:\.0)?\b\)?/g, ' ').replace(/(?:\b(?:EPOCHE?|EQUINOX)|ÄQUINOKTIUM)\s*(?:2000|1950)(?:\.0)?/g, ' ')
     .replace(/\b(?:MINUS|SOUTH|SÜD(?:LICH)?)\s*(?=\d)/g, '-').replace(/\b(?:PLUS|NORTH|NORD|NÖRDLICH)\s*(?=\d)/g, '+')
     .replace(/(^|[^\d.\s])\s*S\s*(?=\d+(?:\.\d+)?\s*°)/g, '$1 -');

@@ -90,4 +90,13 @@ body[data-tab=sky]>#toast{bottom:auto;top:calc(env(safe-area-inset-top) + 140px)
 .tog span{flex:1}.tog small{display:block;font-size:14px;color:var(--dim)}.tog input{width:26px;height:26px;min-height:0;accent-color:var(--gold);flex:none}
 @media (max-width:350px){#tools{gap:5px;left:8px;right:8px}#tools button{flex:1;width:auto}}
 #card .btn{min-width:0;padding-left:8px;padding-right:8px;font-size:15px;white-space:normal;line-height:1.2}
-#timePanel:not([hidden])~#hint{top:calc(env(safe-area-inset-top) + 200px)}
+#timePanel:not([hidden])~#hint{top:calc(env(safe-area-inset-top) + 256px)}
+#timePanel>.btn{margin-top:10px}
+/* Die Bildmitte frei halten: dort steht das Ziel */
+@media (max-height:480px) and (orientation:landscape){
+  #tools{display:grid;grid-template-columns:66px 66px;right:max(12px,env(safe-area-inset-right))}
+  #card{left:max(12px,env(safe-area-inset-left));right:auto;margin:0;width:calc(50% - 50px - env(safe-area-inset-left))}
+  #card:not([hidden])~#start{display:none}
+  #top{left:max(12px,env(safe-area-inset-left));right:max(12px,env(safe-area-inset-right))}
+}
+@media (max-height:640px) and (orientation:portrait){#sky:has(#gyroBtn[aria-pressed=true]) #card .sm{display:none}}

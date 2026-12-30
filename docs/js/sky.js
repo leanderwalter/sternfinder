@@ -9,7 +9,7 @@ export const view = { f: [0, 1, 0], u: [0, 0, 1], fov: 75, camera: false, camFov
 export const layers = { lines: true, names: true, milky: true, dso: true, sats: true, ground: true };
 const COLORS = ['#a9c4ff', '#dfe8ff', '#fff6e6', '#ffdca8', '#ffb27a'];
 const DC = { g: '255,238,214', k: '255,232,178', o: '170,200,255', n: '255,120,140', r: '130,170,255', p: '110,235,215', s: '255,170,120', d: '0,0,0' };
-let spr = null, deepLim = 0, lastM = null, moonImg = null, cv, g, W = 0, H = 0, dpr = 1, S = 1, hits = [], r3, f3, u3;
+let spr = null, deepLim = 0, lastM = null, lastAb = [0, 0, 0], moonImg = null, cv, g, W = 0, H = 0, dpr = 1, S = 1, hits = [], r3, f3, u3;
 
 export function initSky(canvas) { cv = canvas; g = cv.getContext('2d'); moonImg = new Image(); moonImg.src = 'img/mond.png'; resize(); addEventListener('resize', resize); globalThis.visualViewport?.addEventListener('resize', resize); }
 export function resize() {
@@ -57,8 +57,8 @@ export function draw(s) {
   g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
   const R = mulT(M, r3), U = mulT(M, view.u), F = mulT(M, view.f), up = [M[6], M[7], M[8]]; lastM = M;
   // Aberration ist für alle Sterne derselbe kleine Zusatzvektor, die Lichtbrechung hebt Richtung Zenit an
-  const ab = s.ab || [0, 0, 0], bR = dot(ab, R), bU = dot(ab, U), bF = dot(ab, F), uR = r3[2], uU = view.u[2], uF = view.f[2];
-  const bend = a => a > .5 || a < -.053 ? 0 : refraction(Math.asin(a) * R2D) * D2R / Math.sqrt(1 - a * a);
+  const ab = lastAb = s.ab || [0, 0, 0], bR = dot(ab, R), bU = dot(ab, U), bF = dot(ab, F), uR = r3[2], uU = view.u[2], uF = view.f[2];
+  const bend = a => a < -.053 ? 0 : refraction(Math.asin(a) * R2D) * D2R / Math.sqrt(1 - a * a);
   const bg = !cam && drawBg({ W, H, S, R, U, F, up, sun: mulT(M, s.sun), sunAlt: s.sunAlt, mw: layers.milky ? 1 : 0, ground: layers.ground });
   if (bg) { /* Hintergrund liegt im WebGL-Canvas darunter */ } else if (!cam) {
     const day = max(0, min(1, (s.sunAlt + 14) / 16)), q = g.createLinearGradient(0, 0, 0, H), mix = (a, b) => a.map((v, i) => Math.round(v + (b[i] - v) * day)).join(',');
@@ -197,11 +197,16 @@ export function draw(s) {
     g.globalAlpha = dim; g.beginPath(); g.arc(0, 0, r, -PI / 2, PI / 2); g.ellipse(0, 0, abs(1 - 2 * m.illum) * r, r, 0, PI / 2, -PI / 2, m.illum < .5); g.clip(); face(); g.restore();
   }
 }
+/** Gezeichnete Richtung zurück in den Katalog: Lichtbrechung und Aberration abziehen */
+function unbend(e) {
+  const { alt, az } = altAz(e); let h = alt; for (let k = 0; k < 6; k++) h = alt - refraction(h);
+  const v = mulT(lastM, fromAltAz(h, az)).map((x, i) => x - lastAb[i]), n = hypot(...v); return v.map(x => x / n);
+}
 /** Was liegt unter dem Finger? */
 export function pick(px, py) {
   let b = null, bs = 1e9;
   for (const [x, y, m, o, q] of hits) { const d = q && px >= q[0] && px <= q[2] && py >= q[1] - 6 && py <= q[3] + 6 ? 0 : hypot(x - px, y - py); if (d > 30) continue; const s = d + max(-4, m) * 4; if (s < bs) { bs = s; b = o; } }
-  if (!b && deepLim > 8.2 && lastM) { const d = pickDeep(mulT(lastM, unproject(px, py)), 22 / S * R2D, deepLim); if (d) b = { type: 'deep', ...d }; }
+  if (!b && deepLim > 8.2 && lastM) { const d = pickDeep(unbend(unproject(px, py)), 22 / S * R2D, deepLim); if (d) b = { type: 'deep', ...d }; }
   return b;
 }
 /** Abstand Bildmitte -> Ziel und Drehhinweis */

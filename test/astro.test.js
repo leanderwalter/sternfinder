@@ -48,3 +48,12 @@ test('Randfälle der Nachtplanung', () => {
   t = at(2028, 7, 16, 0, 0); const n = N(t), v = A.planet('Venus', at(2028, 7, 16, 2, 48)).v; assert.ok(P.tonight(n, v, { sunLimit: -6, minAlt: 10 }).ok, 'Venus in der Dämmerung');
   const m = P.moonRiseSet(N(at(2026, 12, 9, 18, 0))); assert.ok(m.rise && m.set);
 });
+test('Texterkennungsfehler: eindeutige werden berichtigt, unklare abgelehnt', () => {
+  const ra = (18 + 15 / 60 + 15.8 / 3600) * 15, dec = 54 + 8 / 60 + 27.4 / 3600;
+  for (const s of [`I8H 15M 15.8S +54° 08' 27.4"`, `l8H I5M l5.8S +54° O8' 27.4"`, `18H15M15.8S+54°08'27.4"`, `J2000 18H 15M 15.8S +54° 08' 27.4"`, `RA 18H 15M 15.8SDEC+54° 08' 27.4"`, `DEC: +54° 08' 27.4" RA: 18H 15M 15.8S`]) { const r = A.parseCoords(s); near(r.ra, ra, 2e-5, s); near(r.dec, dec, 2e-5, s); }
+  for (const s of [`18H 1SM 15.8S +54° 08' 27.4"`, `1BH 15M 15.8S +54° 08' 27.4"`, `18H 15M 15.8S +S4° 08' 27.4"`]) assert.equal(A.parseCoords(s).error, 'format', s);
+});
+test('Vergangene Fenster, helle Sterne in der Dämmerung', () => {
+  const t = Date.UTC(2027, 5, 21, 20, 28), n = P.currentNight(t, 47.7, 9.06), reg = A.vec(152.093, 11.967), late = P.tonight(n, reg, { after: t }), b = P.tonight(n, reg, { after: t, sunLimit: Math.max(n.level, -8), minAlt: 10 });
+  assert.ok(b.alt > (late.alt ?? -90) || late.reason === 'tag'); assert.ok(b.windows.every(w => w.to >= t));
+});

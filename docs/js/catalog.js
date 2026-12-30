@@ -60,13 +60,15 @@ export function helper(v, self, maxMag = 300) {
 export function colorWord(i) {
   return { O: 'blau', B: 'bläulich-weiß', A: 'weiß', F: 'gelblich-weiß', G: 'gelb', K: 'orange', M: 'rötlich', C: 'tiefrot', N: 'tiefrot', S: 'rötlich' }[String.fromCharCode(cat.sp[i])] || '';
 }
-const fold = s => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ß/g, 'ss');
+/** Geläufige Namen, die nicht im Katalog stehen */
+export const ALIAS = { UMa: 'Großer Wagen', UMi: 'Kleiner Wagen' };
+export const fold = s => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ß/g, 'ss');
 let idx = null;
 export function search(q) {
-  q = fold(q.trim()); if (!q) return [];
+  q = fold(q.trim()).replace(/^sternbild\s+/, ''); if (!q) return [];
   if (!idx) {
-    idx = cat.cons.map(c => ({ k: [fold(c.de), fold(c.la)], o: { type: 'con', id: c.id }, l: c.de, s: `Sternbild · ${c.la}`, m: c.rank - 3 }));
-    for (const [i, e] of Object.entries(cat.names)) if (e[0]) { const n = starName(+i); idx.push({ k: [fold(n.proper), fold(e[0])], o: { type: 'star', i: +i }, l: n.title, s: `Stern · ${n.desig}`, m: cat.mag[i] / 100 }); }
+    idx = cat.cons.map(c => ({ k: [c.de, c.la, ALIAS[c.id]].filter(Boolean).map(fold), o: { type: 'con', id: c.id }, l: c.de, s: `Sternbild · ${c.la}`, m: c.rank - 3 }));
+    for (const [i, e] of Object.entries(cat.names)) if (e[0]) { const n = starName(+i); idx.push({ k: [fold(n.proper), fold(e[0]), ...(e[0] === 'Polaris' ? ['nordstern'] : [])], o: { type: 'star', i: +i }, l: n.title, s: `Stern · ${n.desig}`, m: cat.mag[i] / 100 }); }
   }
   const num = /^(hip|hd)?\s*(\d+)$/.exec(q), out = [];
   if (num) { const k = num[1] || 'hip', i = +num[2] ? cat[k].indexOf(+num[2]) : -1; if (i >= 0) { const n = starName(i); out.push({ o: { type: 'star', i }, l: n.title, s: `Stern · ${k.toUpperCase()} ${num[2]}` }); } return out; }
