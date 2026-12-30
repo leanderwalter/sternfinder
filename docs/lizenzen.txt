@@ -5,6 +5,23 @@ HYG-Datenbank v4.1, David Nash / astronexus, https://github.com/astronexus/HYG-D
 Lizenz: CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/
 Bearbeitet: Spalten ausgewählt, umgerechnet und in ein Binärformat gebracht. Die abgeleiteten Dateien stehen unter derselben Lizenz.
 
+1b) Schwächere Sterne (data/deep/)
+ATHYG v3.2, David Nash / astronexus, mit Tycho-2 und Gaia DR3 (ESA), https://github.com/astronexus/ATHYG-Database
+Lizenz: CC BY-SA 4.0. Bearbeitet: auf 2027 umgerechnet, in Kacheln und ein Binärformat gebracht; gleiche Lizenz.
+
+1c) Nebel, Haufen, Galaxien (data/dso.json)
+OpenNGC, Mattia Verga, https://github.com/mattiaverga/OpenNGC
+Lizenz: CC BY-SA 4.0. Bearbeitet: Auswahl, deutsche Namen; gleiche Lizenz.
+
+1d) Bilder (img/)
+Milchstraße: NASA/Goddard Space Flight Center Scientific Visualization Studio, Deep Star Maps 2020 (Gaia DR2: ESA/Gaia/DPAC), https://svs.gsfc.nasa.gov/4851
+Mond: NASA/Goddard SVS, CGI Moon Kit (LRO), https://svs.gsfc.nasa.gov/4720
+Beide bearbeitet (verkleinert, Tonwerte). Keine Billigung durch die NASA.
+
+1e) Mond- und Planetenörter (data/ephem.bin): JPL Horizons, https://ssd.jpl.nasa.gov/horizons/
+Satellitenbahnen (data/sats.json und Abruf in der App): CelesTrak, https://celestrak.org/
+Bahnrechnung: eigene Umsetzung von SGP4 nach Vallado, Crawford, Hujsak, Kelso (2006).
+
 2) Offizielle Sternnamen (data/names.json)
 IAU Catalog of Star Names, IAU Working Group on Star Names, Stand 2022
 https://www.iau.org/public/themes/naming_stars/  Lizenz: CC BY 4.0. Bearbeitet: mit HYG zusammengeführt.

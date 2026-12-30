@@ -40,14 +40,47 @@ export function gmst(ms) {
   const d = jd(ms) - 2451545, T = d / 36525;
   return norm360(280.46061837 + 360.98564736629 * d + 0.000387933 * T * T);
 }
+/** Nutation (Hauptglieder, unter 1″ genau): Länge und Schiefe in Grad */
+export function nutation(ms) {
+  const T = centuries(ms), O = (125.04452 - 1934.136261 * T) * D2R, L = (280.4665 + 36000.7698 * T) * D2R * 2, l = (218.3165 + 481267.8813 * T) * D2R * 2;
+  return { psi: (-17.2 * sin(O) - 1.32 * sin(L) - .23 * sin(l) + .21 * sin(2 * O)) / 3600, eps: (9.2 * cos(O) + .57 * cos(L) + .1 * cos(l) - .09 * cos(2 * O)) / 3600 };
+}
+/** Wahre Sternzeit in Grad */
+export const gast = ms => gmst(ms) + nutation(ms).psi * cos(OBL(ms));
+/** J2000 -> wahrer Äquator des Datums (Präzession + Nutation) */
+export function trueMatrix(ms) {
+  const n = nutation(ms), e = OBL(ms), E = e + n.eps * D2R, p = n.psi * D2R, cp = cos(p), sp = sin(p), c = cos(e), s = sin(e), C = cos(E), S = sin(E);
+  return matmul([cp, -sp * c, -sp * s, sp * C, cp * C * c + S * s, cp * C * s - S * c, sp * S, cp * S * c - C * s, cp * S * s + C * c], precession(ms));
+}
+/** Jährliche Aberration: Erdgeschwindigkeit / c als J2000-Vektor, wird zum Richtungsvektor addiert */
+export function aberration(ms) {
+  const T = centuries(ms), M = (357.52911 + 35999.05029 * T) * D2R, l = (280.46646 + 36000.76983 * T + 1.914602 * sin(M) - 1.397 * T) * D2R, w = (102.93735 + .32 * T) * D2R, k = 20.49552 / 3600 * D2R, e = .016708;
+  const x = k * (sin(l) - e * sin(w)), y = k * (-cos(l) + e * cos(w)), o = 23.43929 * D2R; return [x, y * cos(o), y * sin(o)];
+}
+/** Lichtbrechung in Grad für die wahre Höhe (Sæmundsson, 10 °C, 1010 hPa); unter dem Horizont auslaufend */
+export function refraction(alt) {
+  const h = Math.max(-1, alt), r = 1.02 / tan((h + 10.3 / (h + 5.11)) * D2R) / 60; return alt < -1 ? r * Math.max(0, (alt + 3) / 2) : Math.max(0, r);
+}
+export function refract(e) {
+  const c = hypot(e[0], e[1]), h = atan2(e[2], c) * R2D, r = refraction(h); if (!r || c < 1e-6) return e;
+  const a = (h + r) * D2R, k = cos(a) / c; return [e[0] * k, e[1] * k, sin(a)];
+}
+/** J2000-Richtung -> scheinbare Richtung am Himmel (Ost/Nord/Oben), wie man sie wirklich sieht */
+export function apparent(v, ms, lat, lon, M = skyMatrix(ms, lat, lon), air = true) {
+  const b = aberration(ms), w = [v[0] + b[0], v[1] + b[1], v[2] + b[2]], n = hypot(...w), e = mul(M, w.map(x => x / n)); return air ? refract(e) : e;
+}
+/** Beobachter in km, gleiches System wie die Sternzeit lst0 (Greenwich, Grad) */
+export function observer(lat, lon, g0) {
+  const p = lat * D2R, L = (g0 + lon) * D2R, f = 1 / 298.257223563, e2 = f * (2 - f), N = 6378.137 / sqrt(1 - e2 * sin(p) ** 2); return [N * cos(p) * cos(L), N * cos(p) * sin(L), N * (1 - e2) * sin(p)];
+}
 /** Äquator des Datums -> Ost/Nord/Oben */
-export function enuMatrix(ms, lat, lon) {
-  const L = (gmst(ms) + lon) * D2R, p = lat * D2R;
+export function enuMatrix(ms, lat, lon, g0 = gast(ms)) {
+  const L = (g0 + lon) * D2R, p = lat * D2R;
   const cL = cos(L), sL = sin(L), cp = cos(p), sp = sin(p);
   return [-sL, cL, 0, -sp * cL, -sp * sL, cp, cp * cL, cp * sL, sp];
 }
 /** J2000 -> Ost/Nord/Oben */
-export const skyMatrix = (ms, lat, lon) => matmul(enuMatrix(ms, lat, lon), precession(ms));
+export const skyMatrix = (ms, lat, lon) => matmul(enuMatrix(ms, lat, lon), trueMatrix(ms));
 export function altAz(enu) { return { alt: atan2(enu[2], hypot(enu[0], enu[1])) * R2D, az: norm360(atan2(enu[0], enu[1]) * R2D) }; }
 export function fromAltAz(alt, az) { const a = alt * D2R, z = az * D2R; return [cos(a) * sin(z), cos(a) * cos(z), sin(a)]; }
 
@@ -64,8 +97,25 @@ export function sunDate(ms) {
   const lon = L - 0.00569 - 0.00478 * sin((125.04 - 1934.136 * T) * D2R);
   return { v: eclToEq(lon, 0, OBL(ms)), lon: norm360(lon) };
 }
-/** Mond geozentrisch, Äquator des Datums (gekürzte Meeus-Reihe, unter 0,1 Grad) */
+// ---------- JPL-Tabellen (2026 bis 2040), siehe tools/build_ephem.mjs ----------
+const EPH = {};
+export function setEphem(buf) {
+  let o = 0; for (const name of ['Mond', 'Merkur', 'Venus', 'Mars', 'Jupiter', 'Saturn']) { const [jd0, dt, n] = new Float64Array(buf, o, 3); EPH[name] = { jd0, dt, n, d: new Float32Array(buf, o + 24, n * 4) }; o += 24 + n * 16; }
+}
+/** Lagrange-Interpolation über 6 Stützstellen; null außerhalb der Tabelle */
+function ephem(name, ms) {
+  const E = EPH[name]; if (!E) return null; const x = (jd(ms) - E.jd0) / E.dt, i = floor(x) - 2; if (i < 0 || i + 5 >= E.n) return null;
+  const r = [0, 0, 0, 0]; for (let a = 0; a < 6; a++) { let w = 1; for (let b = 0; b < 6; b++) if (b !== a) w *= (x - i - b) / (a - b); for (let c = 0; c < 4; c++) r[c] += w * E.d[(i + a) * 4 + c]; }
+  const n = hypot(r[0], r[1], r[2]); return { v: [r[0] / n, r[1] / n, r[2] / n], dist: r[3] };
+}
+/** Mond geozentrisch, Äquator des Datums: JPL-Tabelle, sonst gekürzte Meeus-Reihe (unter 0,1 Grad) */
 export function moonDate(ms) {
+  const j = ephem('Mond', ms); if (!j) return moonSeries(ms);
+  const b = aberration(ms), w = mul(trueMatrix(ms), j.v.map((x, i) => x + b[i])), n = hypot(...w), v = w.map(x => x / n), sun = sunDate(ms), e = OBL(ms), c = dot(v, sun.v);
+  const lon = atan2(v[1] * cos(e) + v[2] * sin(e), v[0]) * R2D, phase = norm360(lon - sun.lon);
+  return { v, dist: j.dist * 149597870.7, illum: (1 - c) / 2, waxing: phase < 180, phase };
+}
+function moonSeries(ms) {
   const T = centuriesTT(ms);
   const Lp = 218.3164477 + 481267.88123421 * T, D = (297.8501921 + 445267.1114034 * T) * D2R,
     M = (357.5291092 + 35999.0502909 * T) * D2R, Mp = (134.9633964 + 477198.8675055 * T) * D2R,
@@ -86,8 +136,7 @@ export function moonDate(ms) {
 }
 /** Mond topozentrisch in Ost/Nord/Oben (mit Parallaxe) */
 export function moonENU(ms, lat, lon) {
-  const m = moonDate(ms), e = mul(enuMatrix(ms, lat, lon), m.v);
-  e[2] -= 6371 / m.dist; const n = hypot(...e);
+  const m = moonDate(ms), O = observer(lat, lon, gast(ms)), e = mul(enuMatrix(ms, lat, lon), m.v.map((x, i) => x - O[i] / m.dist)), n = hypot(...e);
   return { ...m, enu: e.map(x => x / n) };
 }
 
@@ -114,10 +163,10 @@ function helio(name, T) {
 export function planet(name, ms) {
   let T = centuriesTT(ms); const e = helio('Erde', T);
   let p = helio(name, T), d = p.map((x, i) => x - e[i]), D = hypot(...d);
-  p = helio(name, T - D * .0057755 / 36525); d = p.map((x, i) => x - e[i]); D = hypot(...d);
+  p = helio(name, T - D * .0057755 / 36525); d = p.map((x, i) => x - e[i]); D = hypot(...d); const J = ephem(name, ms); if (J) D = J.dist;
   const r = hypot(...p), R = hypot(...e), i = acos((r * r + D * D - R * R) / (2 * r * D)) * R2D, l = 5 * Math.log10(r * D);
   const mag = { Merkur: -.42 + .038 * i - .000273 * i * i + 2e-6 * i ** 3, Venus: -4.4 + .0009 * i + .000239 * i * i - 6.5e-7 * i ** 3, Mars: -1.52 + .016 * i, Jupiter: -9.4 + .005 * i, Saturn: -8.88 + .044 * i }[name] + l;
-  const eps = 23.43928 * D2R, v = [d[0] / D, (d[1] * cos(eps) - d[2] * sin(eps)) / D, (d[1] * sin(eps) + d[2] * cos(eps)) / D];
+  const eps = 23.43928 * D2R, v = J ? J.v : [d[0] / D, (d[1] * cos(eps) - d[2] * sin(eps)) / D, (d[1] * sin(eps) + d[2] * cos(eps)) / D];
   const B = name === 'Saturn' ? abs(dot(v, vec(40.589, 83.537))) : 0; // Ringneigung macht Saturn heller
   return { v, mag: mag - 2.6 * B + 1.25 * B * B, dist: D };
 }

@@ -3,7 +3,7 @@
 // gehaltenem Gerät eindeutig. Daher: Nord-Versatz bei flacher Haltung bestimmen, danach trägt der Kreisel.
 import { D2R, R2D, norm180, norm360 } from './astro.js';
 const { sin, cos, hypot } = Math;
-export const sens = { on: false, has: false, north: false, accuracy: null, offset: 0, cal: 0, decl: 0, f: [0, 1, 0], u: [0, 0, 1] };
+export const sens = { on: false, has: false, north: false, accuracy: null, offset: 0, cal: 0, calAlt: 0, locked: false, decl: 0, f: [0, 1, 0], u: [0, 0, 1] };
 let raw = null, lastT = 0, absolute = false;
 
 /** Geräteachsen in Ost/Nord/Oben: rechts x, oben y, aus dem Bildschirm z */
@@ -23,22 +23,25 @@ export function onOrientation(e, now = performance.now()) {
   if (typeof e.webkitCompassHeading === 'number') {
     sens.accuracy = e.webkitCompassAccuracy;
     const flat = Math.abs(e.beta) < 50 && Math.abs(e.gamma) < 40, semi = e.beta >= 50 && e.beta < 75 && Math.abs(e.gamma) < 25;
-    if (e.webkitCompassAccuracy >= 0 && (flat || (semi && !sens.north))) {
+    if (!sens.locked && e.webkitCompassAccuracy >= 0 && (flat || (semi && !sens.north))) {
       const off = e.webkitCompassHeading + e.alpha;
       const d = norm180(off - sens.offset);
       if (!sens.north) sens.offset = norm360(off);
-      else sens.offset = norm360(sens.offset + d * Math.min(1, dt / (Math.abs(d) > 15 ? .4 : 1.5)));
+      else sens.offset = norm360(sens.offset + d * Math.min(1, dt / (Math.abs(d) > 15 ? .4 : 1.5) * Math.min(1, 12 / Math.max(5, e.webkitCompassAccuracy)))); // ungenaue Werte zählen weniger
       if (flat) { if (!sens.north) sens.cal = 0; sens.north = true; } // Handkorrektur galt nur für den geratenen Norden
     }
   } else if (absolute || e.absolute) { sens.offset = 0; sens.north = true; }
 }
+/** Von Hand ausgerichtet: ab jetzt trägt nur noch der Kreisel, der ungenaue Kompass redet nicht mehr mit */
+export function lockAlign(dAz, dAlt) { sens.cal = norm180(sens.cal + dAz); sens.calAlt = Math.max(-15, Math.min(15, sens.calAlt + dAlt)); sens.locked = true; sens.north = true; }
+export function resetAlign(lost) { sens.cal = 0; sens.calAlt = 0; sens.locked = false; if (lost) sens.north = false; }
 /** Pro Bild aufrufen: geglättete Blickrichtung f und Bildschirm-oben u */
 export function updateView() {
   if (!raw) return false;
   const A = axes(raw.a, raw.b, raw.g), yaw = sens.offset + sens.decl + sens.cal;
   const ang = (globalThis.screen?.orientation?.angle ?? globalThis.orientation ?? 0) * D2R;
   const up = A.y.map((v, i) => v * cos(ang) + A.x[i] * sin(ang));
-  const f = turn(A.z.map(v => -v), yaw), u = turn(up, yaw);
+  const f0 = turn(A.z.map(v => -v), yaw), u0 = turn(up, yaw), cp = cos(sens.calAlt * D2R), sp = sin(sens.calAlt * D2R), f = f0.map((v, i) => v * cp + u0[i] * sp), u = u0.map((v, i) => v * cp - f0[i] * sp);
   const diff = hypot(...f.map((v, i) => v - sens.f[i])) + hypot(...u.map((v, i) => v - sens.u[i]));
   const k = Math.min(1, .1 + diff * 5);
   let F = sens.f.map((v, i) => v + (f[i] - v) * k), U = sens.u.map((v, i) => v + (u[i] - v) * k);
