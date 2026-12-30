@@ -3,6 +3,7 @@ import * as P from './plan.js';
 import { cat, loadCatalog, starName, starVec, nearest, conAt, colorWord, helper, search, fold, ALIAS } from './catalog.js';
 import { sens, startSensors, updateView, lockAlign, resetAlign, turn } from './sensors.js';
 import { initBg } from './bg.js';
+import { initArt } from './art.js';
 import { onTile, nearestDeep } from './deep.js';
 import { initDso, dso, byId, title, desig, dsoGear, BEST } from './dso.js';
 import { sats, setSats, compact, satState, passes } from './sat.js';
@@ -117,10 +118,18 @@ function frame(ts) {
   if (!bodies || Math.abs(bodies.t - t) > 2e4 || bodies.l !== st.loc) bodies = { t, l: st.loc, ab: A.aberration(t), pl: A.PLANETS.map(name => ({ name, ...A.planet(name, t) })) };
   const E = A.enuMatrix(t, lat, lon), sunV = A.sunDate(t).v, sun = A.refract(A.mul(E, sunV)), sel = st.sel && info(st.sel), sunAlt = Math.asin(sun[2]) * A.R2D, moon = A.moonENU(t, lat, lon); moon.enu = A.refract(moon.enu);
   const sa = Sky.layers.sats ? skySats(t, sunAlt, sunV) : []; satsUp = sa.length > 0;
-  Sky.draw({ M, time: ts, sun, ab: bodies.ab, sunAlt, moon, sats: sa, track: sel?.sat ? satTrack(sel.sat, t) : null, cross: st.follow,
+  const mid = st.follow && !st.sel ? conAt(Sky.skyAt() || A.mulT(M, view.f)) : null; if (hotC !== mid?.id) { hotC = mid?.id; dirty = true; }
+  dirty = Sky.draw({ M, time: ts, hot: hotC, sun, ab: bodies.ab, sunAlt, moon, sats: sa, track: sel?.sat ? satTrack(sel.sat, t) : null, cross: st.follow,
     planets: bodies.pl.map(p => ({ name: p.name, mag: p.mag, enu: A.apparent(p.v, t, lat, lon, M) })), own: st.stars.map(s => ({ id: s.id, name: s.name, i: s.hipIdx(), v: ownVec(s) })),
     card: cardBox(), target: sel ? { enu: sel.enu ? sel.enu(t) : A.apparent(sel.v(t), t, lat, lon, M), dso: sel.dso?.id, sat: !!sel.sat, con: sel.con?.id, id: sel.own?.id } : null });
-  if (ts - cardT > 200) { cardT = ts; liveCard(); hints(); chip(); }
+  if (ts - cardT > 200) { cardT = ts; aimTag(mid); liveCard(); hints(); chip(); }
+}
+let hotC;
+/** Beim Schwenken: Name dessen, was im Kreis steht; antippen öffnet es */
+let tagO = null;
+function aimTag(con) {
+  const e = $('#aimTag'); tagO = con ? Sky.centre() || { type: 'con', id: con.id } : null; const f = tagO && info(tagO); e.hidden = !f; if (!f) return;
+  const t = f.title, s = tagO.type === 'con' ? 'Sternbild' : f.sub; if (e.dataset.t !== t + s) { e.dataset.t = t + s; e.firstChild.textContent = t; e.lastChild.textContent = s; }
 }
 let satsUp = false, trackC = null;
 /** Nur was man sehen könnte: von der Sonne beschienen bei dunklem Himmel; Raumstationen immer */
@@ -165,6 +174,7 @@ function setSim(t) {
 }
 function renderCard() {
   alignT = 0;
+  if (st.sel) $('#aimTag').hidden = true;
   const c = $('#card'), f = st.sel && info(st.sel); c.hidden = !f; if (!f) return;
   c.innerHTML = `<button class="x" aria-label="Auswahl schließen" data-a="unsel">✕</button><h3>${esc(f.title)}</h3><div class="sm dim">${esc(f.sub)}</div><div class="sm" id="cNow"></div><p class="go" id="cGo"></p>
   <div class="row"><button class="btn small grow" data-a="detail">Wann &amp; Details</button><button class="btn small grow" data-a="aim" id="cAim">Zentrieren</button><button class="btn small grow" data-a="align" id="cAlign" hidden>Kompass ausrichten</button></div>`;
@@ -226,7 +236,7 @@ async function follow(on) {
     if (r !== 'ok') { toast(r === 'abgelehnt' ? 'Bewegungssensor nicht erlaubt. App schließen, neu öffnen und „Erlauben“ tippen.' : 'Kein Bewegungssensor gefunden. Du kannst den Himmel mit dem Finger ziehen.', 5000); on = false; }
     else setDecl();
   }
-  st.follow = on; wake(); $('#gyroBtn').setAttribute('aria-pressed', on); $('#start').hidden = on || !touch; dirty = true;
+  st.follow = on; wake(); $('#gyroBtn').setAttribute('aria-pressed', on); $('#start').hidden = on || !touch; dirty = true; if (!on) $('#aimTag').hidden = true;
   if (!on) { const a = A.altAz(view.f); Sky.lookAt(a.alt, a.az); }
   return on;
 }
@@ -290,7 +300,7 @@ function gestures() {
     else if (pts.size === 2) { p.x = e.clientX; p.y = e.clientY; const d = dist(); if (pinch) zoom(d / pinch); pinch = d; }
     dirty = true;
   });
-  const up = e => { if (!pts.delete(e.pointerId)) return; if (e.type === 'pointerup' && moved < 10 && Date.now() - down < 600) { const r = c.getBoundingClientRect(), o = Sky.pick(e.clientX - r.left, e.clientY - r.top); setSel(o); } };
+  const up = e => { if (!pts.delete(e.pointerId)) return; if (e.type === 'pointerup' && moved < 10 && Date.now() - down < 600) { const r = c.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, o = Sky.pick(x, y) || (!st.sel && Sky.layers.art && Sky.effFov() > 12 ? { type: 'con', id: conAt(Sky.skyAt(x, y)).id } : null); setSel(o); } };
   c.addEventListener('pointerup', up); c.addEventListener('pointercancel', up);
   c.addEventListener('wheel', e => { e.preventDefault(); zoom(Math.exp(-e.deltaY * .0015)); dirty = true; }, { passive: false });
   document.addEventListener('gesturestart', e => e.preventDefault());
@@ -388,7 +398,7 @@ function satDetail(f) {
   <p class="sm dim">Für die nächsten ein bis zwei Tage meist auf Sekunden genau, danach ungenauer. Nach Bahnmanövern können Zeiten deutlich abweichen, bis neue Bahndaten geladen sind.${satAge()}</p>`);
 }
 function layerSheet() {
-  const L = [['lines', 'Sternbildlinien'], ['names', 'Namen'], ['milky', 'Milchstraße'], ['dso', 'Nebel, Haufen, Galaxien'], ['sats', 'Satelliten', 'ISS, Tiangong und rund 150 helle Satelliten'], ['ground', 'Boden und Horizont']];
+  const L = [['art', 'Sternbild-Figuren', 'Tiere und Gestalten, auch über dem Kamerabild'], ['lines', 'Sternbildlinien'], ['names', 'Namen'], ['milky', 'Milchstraße'], ['dso', 'Nebel, Haufen, Galaxien'], ['sats', 'Satelliten', 'ISS, Tiangong und rund 150 helle Satelliten'], ['ground', 'Boden und Horizont']];
   sheet(`<h1>Anzeige</h1>${L.map(([k, t, s]) => `<label class="tog"><span>${t}${s ? `<small>${s}</small>` : ''}</span><input type="checkbox" data-l="${k}"${Sky.layers[k] ? ' checked' : ''}></label>`).join('')}<p class="sm dim" style="margin-top:14px">Zieh mit zwei Fingern auf, um näher heranzugehen: Dann erscheinen bis zu 2,5 Millionen Sterne. Schwache Sterne lädt die App dabei aus dem Internet nach und merkt sie sich.</p>`);
   document.querySelectorAll('[data-l]').forEach(e => { e.onchange = () => { Sky.layers[e.dataset.l] = e.checked; store.set('ebenen', Sky.layers); dirty = true; }; });
 }
@@ -447,7 +457,7 @@ function locSheet() {
   <h2>Wie genau ist das?</h2><p class="sm dim">Berechnete Positionen: Sterne besser als 0,001°, Mond, Sonne und Planeten besser als 0,01° (gegen JPL und USNO geprüft). Satelliten hängen von frischen Bahndaten ab: Rechne mit einigen Zehntel Grad, nach ein paar Tagen mit mehr. Dicht am Horizont schwankt die Lichtbrechung mit dem Wetter um bis zu 0,1° oder mehr. Ungenau ist der Kompass im Handy: oft 5 bis 10° daneben, bei Metall mehr. Abhilfe: nachts den Mond oder einen hellen Stern antippen und „Kompass ausrichten“. Bist du über 50 km vom gewählten Ort entfernt, stell den Standort um.</p>
   <h2>Kamera-Bildwinkel</h2><p class="sm dim">Nur ändern, wenn Sterne am Bildrand nicht passen, obwohl die Mitte stimmt.</p><input type="range" id="cf" min="50" max="85" step="1" value="${camFov()}" aria-label="Kamera-Bildwinkel"><p class="sm" id="cfv">${camFov()}°</p>
   <h2>Datenschutz</h2><p class="sm dim">Sterne, Notizen, Standort und Kamerabild bleiben auf deinem Gerät. Den Standort speichert die App auf etwa 1 km gerundet. Die App liegt bei GitHub Pages, neue Satellitenbahnen kommen von CelesTrak. Beide sehen dabei technisch deine IP-Adresse, wie jede Website.</p>
-  <h2>Quellen</h2><p class="sm dim">Sterne: HYG v4.1 und ATHYG v3.2 mit Tycho-2 und Gaia (CC BY-SA 4.0). Nebel und Galaxien: OpenNGC (CC BY-SA 4.0). Milchstraße und Mond: NASA/Goddard Scientific Visualization Studio. Satelliten: CelesTrak; die App holt neue Bahndaten direkt von dort, dein Standort wird dabei nicht gesendet. Sternbilder: d3-celestial (BSD). Offizielle Namen: IAU-Katalog, Stand 2022. Missweisung: World Magnetic Model 2025 (NOAA). Mond und Planeten: JPL Horizons. <a href="lizenzen.txt" target="_blank" rel="noopener">Lizenzen</a></p>`);
+  <h2>Quellen</h2><p class="sm dim">Sterne: HYG v4.1 und ATHYG v3.2 mit Tycho-2 und Gaia (CC BY-SA 4.0). Nebel und Galaxien: OpenNGC (CC BY-SA 4.0). Sternbild-Figuren: Johan Meuris, Stellarium (Free Art License). Milchstraße und Mond: NASA/Goddard Scientific Visualization Studio. Satelliten: CelesTrak; die App holt neue Bahndaten direkt von dort, dein Standort wird dabei nicht gesendet. Sternbilder: d3-celestial (BSD). Offizielle Namen: IAU-Katalog, Stand 2022. Missweisung: World Magnetic Model 2025 (NOAA). Mond und Planeten: JPL Horizons. <a href="lizenzen.txt" target="_blank" rel="noopener">Lizenzen</a></p>`);
   $('#lc').onchange = e => { const c = CITIES[e.target.value]; if (c) { setLoc({ lat: c[0], lon: c[1], name: e.target.value }); closeSheet(); } };
   $('#cf').oninput = e => { view.camFov = +e.target.value; store.set('kameraFov', view.camFov); $('#cfv').textContent = view.camFov + '°'; };
 }
@@ -478,7 +488,7 @@ function wire() {
   });
   $('#sheet').addEventListener('click', e => { if (e.target !== $('#sheet')) return; if ($('#fSave') && [...document.querySelectorAll('#sheet input, #sheet textarea')].some(x => x.value.trim())) return; closeSheet(); }); // Eingetipptes nicht durch einen Tipp daneben verlieren
   $('#start').onclick = () => follow(true); $('#gyroBtn').onclick = () => { if (st.follow) { if (view.camera) camera(false); follow(false); } else follow(true); };
-  $('#camBtn').onclick = () => camera(!view.camera); $('#searchBtn').onclick = searchSheet; $('#layBtn').onclick = layerSheet;
+  $('#camBtn').onclick = () => camera(!view.camera); $('#searchBtn').onclick = searchSheet; $('#layBtn').onclick = layerSheet; $('#aimTag').onclick = () => { if (tagO) { setSel(tagO); $('#aimTag').hidden = true; } };
   $('#redBtn').onclick = e => { const r = $('#red'); r.hidden = !r.hidden; document.documentElement.classList.toggle('red', !r.hidden); e.currentTarget.setAttribute('aria-pressed', !r.hidden); };
   $('#timeChip').onclick = () => { $('#timePanel').hidden = !$('#timePanel').hidden; setSim(st.sim); };
   $('#timeRange').oninput = e => { const t = Date.now() + e.target.value * 6e4; st.sim = Math.abs(+e.target.value) < 5 ? null : t; bodies = null; dirty = true; const d = new Date(now()); $('#timeInput').value = new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 16); };
@@ -488,5 +498,5 @@ function wire() {
   const extra = async (f, kind, use) => { try { const r = await fetch(f); if (r.ok) use(await r[kind]()); } catch (e) { console.warn(f, e); } };
   const more = [extra('data/ephem.bin', 'arrayBuffer', A.setEphem), extra('data/dso.json', 'json', initDso), extra('data/sats.json', 'json', d => { const s = store.get('bahnen', null), ok = s && Array.isArray(s.rows) && s.at > d.at && s.at <= Date.now() + 36e5 && s.rows.filter(goodRow); setSats(ok?.length >= 20 ? ok : d.rows, ok?.length >= 20 ? s.at : d.at); })];
   try { await loadCatalog(); await Promise.all(more); } catch (e) { console.error(e); registerSW(); $('#loading').innerHTML = '<div>Der Sternkatalog konnte nicht geladen werden. Prüfe die Internetverbindung.<br><br><button class="btn">Neu laden</button></div>'; $('#loading button').onclick = () => location.reload(); return; }
-  st.stars.forEach(prep); Object.assign(Sky.layers, store.get('ebenen', {})); const redraw = () => { dirty = true; }; onTile(redraw); initBg($('#bg'), redraw); Sky.initSky($('#canvas')); for (const w of [window, window.visualViewport]) w?.addEventListener('resize', () => { dirty = true; }); gestures(); wire(); setDecl(); Sky.lookAt(35, 180); $('#start').hidden = !touch; chip(); $('#loading').remove(); document.body.dataset.tab = 'sky'; requestAnimationFrame(frame); setTimeout(registerSW, 500); setTimeout(refreshSats, 1500);
+  st.stars.forEach(prep); Object.assign(Sky.layers, store.get('ebenen', {})); const redraw = () => { dirty = true; }; onTile(redraw); initBg($('#bg'), redraw); initArt($('#art'), redraw).catch(e => console.warn('Figuren', e)); Sky.initSky($('#canvas')); for (const w of [window, window.visualViewport]) w?.addEventListener('resize', () => { dirty = true; }); gestures(); wire(); setDecl(); Sky.lookAt(35, 180); $('#start').hidden = !touch; chip(); $('#loading').remove(); document.body.dataset.tab = 'sky'; requestAnimationFrame(frame); setTimeout(registerSW, 500); setTimeout(refreshSats, 1500);
 })();

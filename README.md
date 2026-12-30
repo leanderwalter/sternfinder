@@ -18,5 +18,6 @@ Seite in Safari öffnen, Teilen, „Zum Home-Bildschirm“.
 - Missweisung: World Magnetic Model 2025 (NOAA/NCEI).
 - Mond und Planeten: JPL Horizons, Tabellen 2026 bis 2040 (`tools/build_ephem.mjs`); außerhalb genäherte Bahnelemente (Standish).
 - Schwache Sterne: [ATHYG v3.2](https://github.com/astronexus/ATHYG-Database), CC BY-SA 4.0; Nebel und Galaxien: [OpenNGC](https://github.com/mattiaverga/OpenNGC), CC BY-SA 4.0 (`tools/build_deep.py`).
+- Sternbild-Figuren: Johan Meuris für [Stellarium](https://github.com/Stellarium/stellarium-skycultures), Free Art License (`tools/build_figures.mjs`).
 - Milchstraße und Mond: NASA/Goddard Scientific Visualization Studio (`tools/build_images.mjs`).
 - Satellitenbahnen: [CelesTrak](https://celestrak.org/), Rechnung nach SGP4 (Vallado u. a. 2006).

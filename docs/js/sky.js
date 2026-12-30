@@ -1,12 +1,13 @@
 // Zeichnet den Himmel auf ein Canvas.
 import { cat, starName, starVec } from './catalog.js';
 import { drawBg } from './bg.js';
+import { drawArt } from './art.js';
 import { visible, pickDeep } from './deep.js';
 import { dso, title } from './dso.js';
 import { refraction, sepDeg, D2R, R2D, dot, mul, mulT, fromAltAz, altAz, norm180, PLANETS } from './astro.js';
 const { sin, cos, tan, hypot, max, min, abs, PI } = Math;
 export const view = { f: [0, 1, 0], u: [0, 0, 1], fov: 75, camera: false, camFov: 65, zoom: 1, video: null };
-export const layers = { lines: true, names: true, milky: true, dso: true, sats: true, ground: true };
+export const layers = { art: true, lines: true, names: true, milky: true, dso: true, sats: true, ground: true };
 const COLORS = ['#a9c4ff', '#dfe8ff', '#fff6e6', '#ffdca8', '#ffb27a'];
 const DC = { g: '255,238,214', k: '255,232,178', o: '170,200,255', n: '255,120,140', r: '130,170,255', p: '110,235,215', s: '255,170,120', d: '0,0,0' };
 let spr = null, deepLim = 0, lastM = null, lastAb = [0, 0, 0], moonImg = null, cv, g, W = 0, H = 0, dpr = 1, S = 1, hits = [], r3, f3, u3;
@@ -53,7 +54,7 @@ function sprites() {
 export function draw(s) {
   if (!W) return;
   r3 = cross(view.f, view.u); S = scale(); hits = []; spr ||= sprites();
-  const M = s.M, fov = effFov(), cam = view.camera;
+  const M = s.M, fov = effFov(), cam = view.camera, low = cam ? .8 : .35; // low: unter dem Horizont; mit Kamera kräftiger, damit es auch im Zimmer zu sehen ist
   g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
   const R = mulT(M, r3), U = mulT(M, view.u), F = mulT(M, view.f), up = [M[6], M[7], M[8]]; lastM = M;
   // Aberration ist für alle Sterne derselbe kleine Zusatzvektor, die Lichtbrechung hebt Richtung Zenit an
@@ -63,7 +64,9 @@ export function draw(s) {
   if (bg) { /* Hintergrund liegt im WebGL-Canvas darunter */ } else if (!cam) {
     const day = max(0, min(1, (s.sunAlt + 14) / 16)), q = g.createLinearGradient(0, 0, 0, H), mix = (a, b) => a.map((v, i) => Math.round(v + (b[i] - v) * day)).join(',');
     q.addColorStop(0, `rgb(${mix([7, 11, 26], [34, 62, 112])})`); q.addColorStop(1, `rgb(${mix([15, 22, 44], [66, 98, 146])})`); g.fillStyle = q; g.fillRect(0, 0, W, H);
-  } else { g.fillStyle = 'rgba(5,8,20,.18)'; g.fillRect(0, 0, W, H); }
+  }
+  const art = drawArt({ W, H, S, R, U, F, up, ab, fov, cam, on: layers.art, hot: [s.target?.con, s.hot] });
+  if (cam && !art) { g.fillStyle = 'rgba(5,8,20,.36)'; g.fillRect(0, 0, W, H); } // sonst dunkelt die Figuren-Ebene ab
   // Kamera-Achsen in den Katalograum drehen, dann reichen drei Skalarprodukte je Stern
   const P = v => {
     let z = dot(v, F) + bF, a = dot(v, R) + bR, b = dot(v, U) + bU; const h = dot(v, up), q = bend(h); if (q) { z += q * (uF - h * z); a += q * (uR - h * a); b += q * (uU - h * b); }
@@ -83,7 +86,8 @@ export function draw(s) {
       const d = hypot(b[0] - a[0], b[1] - a[1]), t = d > 16 ? 5 / d : 0;
       g.moveTo(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t); g.lineTo(b[0] - (b[0] - a[0]) * t, b[1] - (b[1] - a[1]) * t);
     }
-    g.globalAlpha = below(c.v) ? .35 : 1; g.strokeStyle = hi ? 'rgba(255,205,120,.95)' : cam ? 'rgba(160,190,255,.6)' : 'rgba(132,160,226,.42)'; g.lineWidth = hi ? 2 : 1.1; g.stroke();
+    g.globalAlpha = below(c.v) ? low : 1; if (cam) { g.strokeStyle = 'rgba(5,10,30,.45)'; g.lineWidth = 4.5; g.stroke(); }
+    g.strokeStyle = hi ? 'rgba(255,205,120,.95)' : cam ? 'rgba(190,212,255,.95)' : 'rgba(132,160,226,.42)'; g.lineWidth = hi ? 2.2 : cam ? 1.6 : 1.1; g.stroke();
   }
   g.globalAlpha = 1;
   // Nebel, Haufen, Galaxien
@@ -99,11 +103,11 @@ export function draw(s) {
   g.globalAlpha = 1;
   // Sterne
   const lim = max(4.6, min(14, (cam ? 5 : 5.7) + 5 * Math.log10(65 / fov))), L = lim * 100, cl = cos(min(179, Math.atan(hypot(W, H) / max(W, H) * tan(min(fov, 150) * D2R / 2)) * R2D + (fov > 100 ? 40 : 3)) * D2R);
-  const { x, y, z, mag, ci } = cat, k0 = cam ? 1.15 : 1;
+  const { x, y, z, mag, ci } = cat, k0 = cam ? 1.5 : 1;
   const labels = []; deepLim = lim;
   // Größe folgt der Helligkeit; helle Sterne mit weichem Hof
   const star = (px, py, m, c, dim) => {
-    const r = (.5 + max(0, lim - m) * .36) * k0; g.globalAlpha = (dim ? .3 : 1) * min(1, .4 + (lim - m) * .27);
+    const r = (.5 + max(0, lim - m) * .36) * k0; g.globalAlpha = (dim ? cam ? .8 : .3 : 1) * min(1, (cam ? .6 : .4) + (lim - m) * .27);
     if (r < 1) { g.fillStyle = COLORS[c]; g.fillRect(px - r, py - r, 2 * r, 2 * r); } else { const q = min(r, 4.6) * (m < 2.5 && !dim ? 8.5 : 7); g.drawImage(spr.star[c], px - q, py - q, 2 * q, 2 * q); }
   };
   if (lim > 8.2) for (const o of visible(F, Math.acos(max(-1, min(1, cl))) * R2D)) for (let i = 0; i < o.n && o.m[i] <= lim; i++) {
@@ -142,11 +146,11 @@ export function draw(s) {
   if (s.moon) { const p = project(s.moon.enu); if (inb(p, 30)) { drawMoon(p, s.moon, s); const box = text('Mond', ...p, `500 13px ${SANS}`, '#e9edf7', { dx: 20, a: s.moon.enu[2] < 0 ? .4 : 1 }); hits.push([...p, -8, { type: 'moon' }, box]); } }
   if (s.sun) { const p = project(s.sun); if (inb(p, 40)) { g.globalAlpha = s.sun[2] < 0 ? .3 : 1; g.fillStyle = '#ffe39a'; g.beginPath(); g.arc(...p, 13, 0, 7); g.fill(); text('Sonne', ...p, `500 13px ${SANS}`, '#ffe9b5', { dx: 20, a: g.globalAlpha }); g.globalAlpha = 1; } }
   for (const o of s.planets) {
-    const p = project(o.enu); if (!inb(p, 20)) continue; const a = o.enu[2] < 0 ? .35 : 1; g.globalAlpha = a;
+    const p = project(o.enu); if (!inb(p, 20)) continue; const a = o.enu[2] < 0 ? low : 1; g.globalAlpha = a;
     g.fillStyle = { Mars: '#ff9d73', Venus: '#fffbe8', Jupiter: '#ffe6c4', Saturn: '#f3d99b', Merkur: '#d8d3cb' }[o.name]; g.beginPath(); g.arc(...p, max(3, 5 - o.mag * .5), 0, 7); g.fill(); g.globalAlpha = 1;
     const box = text(o.name, ...p, `600 13px ${SANS}`, '#ffe0b8', { dx: 11, a }); hits.push([...p, -7, { type: 'planet', name: o.name }, box]);
   }
-  const stars = big => { for (const [px, py, i, dim] of labels) { if (big !== (mag[i] < 130)) continue; if (s.own.some(o => o.i === i)) continue; const n = starName(i).short; if (n) text(n, px, py, `400 12px ${SANS}`, 'rgba(214,224,248,.85)', { a: dim ? .35 : 1 }); } };
+  const stars = big => { for (const [px, py, i, dim] of labels) { if (big !== (mag[i] < 130)) continue; if (s.own.some(o => o.i === i)) continue; const n = starName(i).short; if (n) text(n, px, py, `400 12px ${SANS}`, 'rgba(214,224,248,.85)', { a: dim ? low : 1 }); } };
   // Satelliten: helle immer beschriftet, Bahn des ausgewählten eingezeichnet
   if (s.track) { g.lineWidth = 1.6; for (let i = 1; i < s.track.length; i++) { const a = project(s.track[i - 1].enu), b = project(s.track[i].enu); if (!a || !b || hypot(a[0] - b[0], a[1] - b[1]) > W) continue; g.strokeStyle = s.track[i].lit ? 'rgba(150,255,205,.85)' : 'rgba(150,255,205,.25)'; g.beginPath(); g.moveTo(...a); g.lineTo(...b); g.stroke(); if (s.track[i].label) text(s.track[i].label, ...b, `500 11px ${SANS}`, '#a9f5d2', { dx: 7 }); } }
   for (const o of s.sats) {
@@ -154,10 +158,10 @@ export function draw(s) {
     const box = o.top || fov < 35 ? text(o.name, ...p, `${o.top ? 600 : 400} ${o.top ? 13 : 11}px ${SANS}`, '#a9f5d2', { dx: o.top ? 15 : 7, a }) : null; hits.push([...p, o.top ? -7 : 3, { type: 'sat', id: o.id }, box]);
   }
   stars(true);
-  if (layers.names) for (const [p, o, dim, r] of dl) if (o.name && (o.mag ?? 9) < limD - .6 || fov < 25) text(title(o), ...p, `400 12px ${SANS}`, 'rgba(255,214,214,.9)', { dx: r * .8 + 5, a: dim ? .35 : 1 });
+  if (layers.names) for (const [p, o, dim, r] of dl) if (o.name && (o.mag ?? 9) < limD - .6 || fov < 25) text(title(o), ...p, `400 12px ${SANS}`, 'rgba(255,214,214,.9)', { dx: r * .8 + 5, a: dim ? low : 1 });
   if (layers.names) for (const c of cat.cons) {
-    if (dot(c.v, F) < cl || (fov > 90 && c.rank > 2)) continue; const p = P(c.v); if (!inb(p)) continue;
-    text(c.de, ...p, `italic 500 ${c.rank === 1 ? 15 : 13}px ${SERIF}`, tc === c.id ? '#ffd592' : 'rgba(158,182,240,.9)', { center: true, a: below(c.v) ? .35 : 1 }); hits.push([...p, 6, { type: 'con', id: c.id }]);
+    if (dot(c.v, F) < cl || (fov > 90 && c.rank > 2) || c.id === s.hot) continue; const p = P(c.v); if (!inb(p)) continue;
+    text(c.de, ...p, `italic 500 ${c.rank === 1 ? 15 : 13}px ${SERIF}`, tc === c.id ? '#ffd592' : cam ? '#dbe6ff' : 'rgba(158,182,240,.9)', { center: true, a: below(c.v) ? low : 1 }); hits.push([...p, 6, { type: 'con', id: c.id }]);
   }
   stars(false);
   // Ziel
@@ -171,6 +175,8 @@ export function draw(s) {
     }
   }
   if (s.cross) { g.strokeStyle = 'rgba(255,255,255,.35)'; g.lineWidth = 1; g.beginPath(); g.arc(W / 2, H / 2, 26, 0, 7); g.stroke(); }
+
+  return art === 2;
 
   function ground() {
     const a = r3[2], b = view.u[2], c = view.f[2]; g.fillStyle = 'rgba(9,20,22,.72)'; g.beginPath();
@@ -197,6 +203,12 @@ export function draw(s) {
     g.globalAlpha = dim; g.beginPath(); g.arc(0, 0, r, -PI / 2, PI / 2); g.ellipse(0, 0, abs(1 - 2 * m.illum) * r, r, 0, PI / 2, -PI / 2, m.illum < .5); g.clip(); face(); g.restore();
   }
 }
+/** Auffälligstes Objekt im Kreis in der Bildmitte */
+export function centre() {
+  let b = null, bs = 1e9; for (const [x, y, m, o] of hits) { const d = hypot(x - W / 2, y - H / 2); if (d > 30 || o.type === 'con' || (o.type === 'star' && m > 1.6) || (o.type === 'dso' && m > 4) || (o.type === 'sat' && m > 0)) continue; const s = d + m * 4; if (s < bs) { bs = s; b = o; } } return b;
+}
+/** Richtung unter einem Bildpunkt im Katalogsystem */
+export const skyAt = (px = W / 2, py = H / 2) => lastM && unbend(unproject(px, py));
 /** Gezeichnete Richtung zurück in den Katalog: Lichtbrechung und Aberration abziehen */
 function unbend(e) {
   const { alt, az } = altAz(e); let h = alt; for (let k = 0; k < 6; k++) h = alt - refraction(h);

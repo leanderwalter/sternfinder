@@ -17,7 +17,7 @@ p{margin:0 0 10px}.dim{color:var(--dim)}.sm{font-size:14px}
 #nav button{flex:1;min-width:0;border:0;background:none;color:var(--dim);font-size:11px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
 #nav .on{color:var(--gold)}
 #sky{overflow:hidden;background:#000}
-#video,#canvas,#bg{position:absolute;inset:0;width:100%;height:100%}
+#video,#canvas,#bg,#art{position:absolute;inset:0;width:100%;height:100%}
 #video{object-fit:cover;display:none}.cam #video{display:block}
 #canvas{touch-action:none;user-select:none;-webkit-user-select:none}
 #top{position:absolute;top:calc(env(safe-area-inset-top) + 10px);left:12px;right:12px;display:flex;justify-content:space-between;gap:8px;pointer-events:none}
@@ -100,3 +100,6 @@ body[data-tab=sky]>#toast{bottom:auto;top:calc(env(safe-area-inset-top) + 140px)
   #top{left:max(12px,env(safe-area-inset-left));right:max(12px,env(safe-area-inset-right))}
 }
 @media (max-height:640px) and (orientation:portrait){#sky:has(#gyroBtn[aria-pressed=true]) #card .sm{display:none}}
+#art{pointer-events:none}
+#aimTag{position:absolute;left:50%;top:calc(50% + 40px);transform:translateX(-50%);max-width:70%;border:0;background:none;color:#fff;text-align:center;padding:8px 14px;min-height:44px;text-shadow:0 0 6px #050814,0 1px 3px #050814,0 0 2px #050814}
+#aimTag b{display:block;font:600 24px/1.2 var(--serif)}#aimTag small{display:block;font-size:14px;color:#cfdcff}
