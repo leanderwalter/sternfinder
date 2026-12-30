@@ -1,7 +1,7 @@
 import * as A from './astro.js';
 import * as P from './plan.js';
 import { cat, loadCatalog, starName, starVec, nearest, conAt, colorWord, helper, search } from './catalog.js';
-import { sens, startSensors, updateView, lockAlign, resetAlign } from './sensors.js';
+import { sens, startSensors, updateView, lockAlign, resetAlign, turn } from './sensors.js';
 import { initBg } from './bg.js';
 import { onTile, nearestDeep } from './deep.js';
 import { initDso, dso, byId, title, desig, dsoGear, BEST } from './dso.js';
@@ -18,7 +18,15 @@ const isPinned = s => A.sepDeg(A.vec(s.ra, s.dec), A.vec(PINNED.ra, PINNED.dec))
 /** Selbst gespeicherte Fassung (mit Notiz) behalten, sonst die eingebaute; immer an erster Stelle */
 const withPinned = l => { const p = l.find(isPinned); return [p || { ...PINNED }, ...l.filter(s => s !== p && !isPinned(s))]; };
 const CITIES = { 'Insel Reichenau': [HOME.lat, HOME.lon], Konstanz: [47.66, 9.18], München: [48.14, 11.58], Berlin: [52.52, 13.4], Hamburg: [53.55, 9.99], Köln: [50.94, 6.96], 'Frankfurt am Main': [50.11, 8.68], Stuttgart: [48.78, 9.18], Leipzig: [51.34, 12.37], Wien: [48.21, 16.37], Zürich: [47.37, 8.54], London: [51.51, -.13], Paris: [48.86, 2.35], Madrid: [40.42, -3.7], Rom: [41.9, 12.5], Athen: [37.98, 23.73], 'New York': [40.71, -74.01], 'San Francisco': [37.77, -122.42], Bangkok: [13.76, 100.5], Tokio: [35.68, 139.69], Kapstadt: [-33.92, 18.42], Sydney: [-33.87, 151.21] };
-const st = { loc: (l => l && !l.guess ? l : HOME)(store.get('ort', null)), stars: withPinned(store.get('sterne', [])), sim: null, follow: false, sel: null, tab: 'sky', stream: null, M: null };
+/** Gespeichertes nur übernehmen, wenn es die richtige Form hat */
+const fin = Number.isFinite, r2 = x => Math.round(x * 100) / 100;
+function loadStars() {
+  const raw = store.get('sterne', []), l = withPinned((Array.isArray(raw) ? raw : []).filter(s => s && typeof s.id === 'string' && typeof s.name === 'string' && fin(s.ra) && fin(s.dec) && Math.abs(s.dec) <= 90)), ids = new Set();
+  l.forEach((s, i) => { if (ids.has(s.id)) s.id = `${s.id}-${i}`; ids.add(s.id); }); return l;
+}
+const camFov = () => { const v = +store.get('kameraFov', 65); return v >= 50 && v <= 85 ? v : 65; };
+const loadLoc = l => l && !l.guess && fin(l.lat) && fin(l.lon) && Math.abs(l.lat) <= 90 && Math.abs(l.lon) <= 180 ? { lat: r2(l.lat), lon: r2(l.lon), name: String(l.name || 'Mein Standort') } : HOME;
+const st = { loc: loadLoc(store.get('ort', null)), stars: loadStars(), sim: null, follow: false, sel: null, tab: 'sky', stream: null, M: null };
 const now = () => st.sim ?? Date.now();
 
 // ---------- Zeiten ----------
@@ -96,7 +104,7 @@ function aim(o) { // Karte auf das Objekt richten (ohne Sensor)
     Sky.lookAt(a.alt - off * view.fov / Math.max(W, H), a.az);
   } dirty = true;
 }
-function showOnSky(o, t) { closeSheet(); if (t !== undefined) setSim(t); go('sky'); setSel(o); aim(o); if (t !== undefined && st.follow && Math.abs(t - Date.now()) > 6e5) toast(`Himmel um ${hm(t)} Uhr`); }
+function showOnSky(o, t) { closeSheet(); if (!info(o)) { toast('Dieses Objekt ist nicht mehr in den Bahndaten.'); return; } if (t !== undefined) setSim(t); go('sky'); setSel(o); aim(o); if (t !== undefined && st.follow && Math.abs(t - Date.now()) > 6e5) toast(`Himmel um ${hm(t)} Uhr`); }
 function frame(ts) {
   requestAnimationFrame(frame);
   if (st.tab !== 'sky' || document.hidden || $('#sheet').open) return;
@@ -129,15 +137,19 @@ function satTrack(s, t) {
 }
 /** Sichtbare Überflüge der Raumstationen in den nächsten 7 Tagen */
 let passC = null;
+const satOld = s => Math.abs(Date.now() - s.epoch) > 14 * 864e5, OLD = 'Die Bahndaten sind zu alt für Überflugzeiten. Mit Internet holt die App neue.';
 function stationPasses(s) {
+  if (satOld(s)) return [];
   const t0 = Math.floor(Date.now() / 6e5) * 6e5, k = `${t0}|${st.loc.lat}|${st.loc.lon}|${sats.at}`; if (passC?.k !== k) passC = { k, m: new Map() };
   if (!passC.m.has(s.id)) passC.m.set(s.id, passes(s, t0, 7, st.loc.lat, st.loc.lon).filter(p => p.to > Date.now())); return passC.m.get(s.id);
 }
 const passRow = (s, p) => `<li><button class="item" data-pass='${esc(JSON.stringify({ o: { type: 'sat', id: s.id }, t: p.top }))}'><span class="g"><b>${esc(s.name)}</b><span class="sm dim">${A.direction(p.azFrom)} nach ${A.direction(p.azTo)}${p.shadow ? ', verschwindet im Erdschatten' : ''}</span></span><span class="r"><span class="good">${dm(p.from)}, ${hm(p.from)}</span><br>${Math.max(1, Math.round((p.to - p.from) / 6e4))} min, bis ${Math.round(p.alt)}° hoch</span></button></li>`;
 const satAge = () => { const d = (Date.now() - sats.at) / 864e5; return d > 5 ? ` Die Bahndaten sind ${Math.round(d)} Tage alt; mit Internet holt die App neue.` : ''; };
+const goodRow = x => Array.isArray(x) && typeof x[0] === 'string' && Number.isInteger(x[1]) && x[1] > 0 && x.length === 10 && x.slice(2).every(fin);
 async function refreshSats() {
-  if (Date.now() - sats.at < 12 * 36e5 || navigator.onLine === false || Date.now() - store.get('bahnenVersuch', 0) < 2 * 36e5) return; store.set('bahnenVersuch', Date.now());
-  try { const r = await fetch('https://celestrak.org/NORAD/elements/gp.php?GROUP=visual&FORMAT=json', { credentials: 'omit', referrerPolicy: 'no-referrer' }); if (!r.ok) return; const rows = compact(await r.json()); if (rows.length < 20 || rows.some(x => !Number.isFinite(x[2]))) return; const at = Date.now(); setSats(rows, at); store.set('bahnen', { at, rows }); dirty = true; if (st.tab !== 'sky') render(); } catch { /* offline: alte Bahnen weiter nutzen */ }
+  const fresh = (at, h) => { const d = Date.now() - at; return d >= 0 && d < h * 36e5; }; // Zeitpunkte aus der Zukunft (verstellte Uhr) zählen nicht
+  if (fresh(sats.at, 12) || navigator.onLine === false || fresh(store.get('bahnenVersuch', 0), 2)) return; store.set('bahnenVersuch', Date.now());
+  try { const r = await fetch('https://celestrak.org/NORAD/elements/gp.php?GROUP=visual&FORMAT=json', { credentials: 'omit', referrerPolicy: 'no-referrer' }); if (!r.ok) return; const rows = compact(await r.json()).filter(goodRow).slice(0, 1000); if (rows.length < 20) return; const at = Date.now(); setSats(rows, at); store.set('bahnen', { at, rows }); if (st.sel && !info(st.sel)) setSel(null); dirty = true; if (st.tab !== 'sky') render(); } catch { /* offline: alte Bahnen weiter nutzen */ }
 }
 function cardBox() { const c = $('#card'); return c.hidden ? null : { l: c.offsetLeft, t: c.offsetTop, r: c.offsetLeft + c.offsetWidth }; }
 function chip() {
@@ -170,8 +182,12 @@ function liveCard() {
   if ($('#cGo').textContent !== t) $('#cGo').textContent = t;
 }
 /** Zum Ausrichten taugt nur, was man sicher erkennt und was nicht fast senkrecht steht */
-function canAlign(o) { if (['con', 'dso', 'sat', 'deep'].includes(o.type)) return false; const a = A.altAz(enuOf(o)).alt; return (info(o).mag ?? 9) < 2.5 && a > 3 && a < 70; }
+function canAlign(o) {
+  if (['con', 'dso', 'sat', 'deep'].includes(o.type)) return false;
+  if (sunUp() && (o.type !== 'moon' || A.sepDeg(enuOf(o), realSun()) < 40)) return false; // tagsüber niemanden Richtung Sonne suchen lassen
+  const a = A.altAz(enuOf(o)).alt; return (info(o).mag ?? 9) < 2.5 && a > 3 && a < 70; }
 function align() {
+  if (!st.sel || !canAlign(st.sel)) return;
   if (Date.now() - alignT > 60000) { alignT = Date.now(); $('#cAlign').textContent = 'Jetzt im Kreis'; toast(`Halte den Kreis in der Bildmitte genau auf ${info(st.sel).title} am echten Himmel. Dann „Jetzt im Kreis“ tippen.`, 7000); return; }
   alignT = 0; $('#cAlign').textContent = 'Kompass ausrichten';
   const a = A.altAz(enuOf(st.sel)), b = A.altAz(view.f); lockAlign(A.norm180(a.az - b.az), a.alt - b.alt); dirty = true; toast('Ausgerichtet. Gilt, bis du die App verlässt.');
@@ -184,19 +200,21 @@ function realSun() {
 }
 const sunUp = () => realSun()[2] > -.015;
 function sunNear() {
-  if (!sunUp()) return false; const s = realSun(); if (st.follow && A.sepDeg(view.f, s) < 25) return true;
-  if (!st.sel || st.sim !== null) return false; const e = enuOf(st.sel); return e[2] > 0 && A.sepDeg(e, s) < 25;
+  if (!sunUp()) return false; const s = realSun(); if (st.follow && (A.sepDeg(view.f, s) < 25 || A.sepDeg(turn(view.f, -sens.cal), s) < 25 + Math.abs(sens.calAlt))) return true; // auch ohne Handkorrektur prüfen
+  if (!st.sel || st.sim !== null) return false; if (!info(st.sel)) return false; const e = enuOf(st.sel); return e[2] > 0 && A.sepDeg(e, s) < 25;
 }
 function hints() {
   const h = $('#hint'); let t = '';
-  if (!$('#timePanel').hidden) t = '';
-  else if (sunNear()) t = '<b>Achtung, Sonne in der Nähe.</b> Nie hineinschauen, schon gar nicht mit Fernglas oder Teleskop. Das kann sofort die Augen schädigen.';
+  const far = st.follow && Math.abs(A.norm180(st.loc.lon + new Date().getTimezoneOffset() / 4)) > 45, day = st.follow && sunUp() ? 'Es ist Tag: Fernglas und Teleskop erst nach Sonnenuntergang benutzen, nie zur Sonne richten.' : '';
+  if (sunNear()) t = '<b>Achtung, Sonne in der Nähe.</b> Nie hineinschauen, schon gar nicht mit Fernglas oder Teleskop. Das kann sofort die Augen schädigen.';
+  else if (!$('#timePanel').hidden) t = '';
+  else if (far) t = 'Der Standort passt nicht zur Zeitzone deines Handys. Stell ihn ein, sonst stimmen Himmel und Sonnenwarnung nicht. <button data-a="loc">Standort</button>';
   else if (st.follow && !sens.north && sens.accuracy < 0 && sens.accuracy !== null) t = 'Der Kompass liefert keine Richtung. Prüfe in den iPhone-Einstellungen: Datenschutz, Ortungsdienste, Systemdienste, Kompasskalibrierung.';
   else if (st.follow && !sens.north) t = 'Halte das Handy kurz flach wie einen Kompass, dann wieder hoch zum Himmel.';
   else if (st.follow && !sens.locked && sens.accuracy > 25) t = `Kompass ungenau (±${Math.round(sens.accuracy)}°). Bewege das Handy in einer Acht, weg von Metall.`;
   else if (sens.locked && st.follow) t = `Von Hand ausgerichtet <button data-a="uncal">Zurücksetzen</button>`;
-  else if (st.follow && sunUp()) t = 'Es ist Tag: Fernglas und Teleskop erst nach Sonnenuntergang benutzen.';
-  if (h.dataset.t !== t) { h.dataset.t = t; h.innerHTML = t; h.hidden = !t; }
+  if (day && !t.startsWith('<b>') && $('#timePanel').hidden) t += (t ? '<br>' : '') + day;
+  if (h.dataset.t !== t) { h.dataset.t = t; h.innerHTML = t; h.hidden = !t; placeToast(); }
 }
 async function follow(on) {
   if (on) {
@@ -217,12 +235,12 @@ async function camera(on) {
     if (!await f) { camWant = false; return; }
     try {
       const s = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
-      if (!camWant || st.tab !== 'sky') { s.getTracks().forEach(t => t.stop()); if (!view.camera) camWant = false; return; }
-      stopStream(); st.stream = s; v.srcObject = s; view.zoom = 1; v.style.transform = ''; await v.play().catch(() => {});
+      if (!camWant || st.tab !== 'sky' || document.hidden) { s.getTracks().forEach(t => t.stop()); if (!view.camera) camWant = false; return; }
+      stopStream(); st.stream = s; v.srcObject = s; view.zoom = 1; v.style.transform = ''; await v.play().catch(() => {}); if (st.stream !== s) { if (!st.stream && !view.camera) camWant = false; return; } // inzwischen beendet
     } catch (e) { camera(false); toast(e.name === 'NotAllowedError' ? 'Kamera nicht erlaubt. In den iPhone-Einstellungen freigeben.' : 'Kamera lässt sich nicht öffnen.', 5000); return; }
   } else stopStream();
-  view.video = v; view.camera = on; view.camFov = store.get('kameraFov', 65); $('#sky').classList.toggle('cam', on); $('#camBtn').setAttribute('aria-pressed', on); dirty = true;
-  if (on && sens.north && !store.get('kameraTipp', 0)) { store.set('kameraTipp', 1); toast('Passt es nicht genau? Schieb die Sternkarte mit dem Finger zurecht, z. B. auf den Mond.', 6000); }
+  view.video = v; view.camera = on; view.camFov = camFov(); $('#sky').classList.toggle('cam', on); $('#camBtn').setAttribute('aria-pressed', on); dirty = true;
+  if (on && sens.north && !sunUp() && !store.get('kameraTipp', 0)) { store.set('kameraTipp', 1); toast('Passt es nicht genau? Schieb die Sternkarte mit dem Finger zurecht, z. B. auf den Mond.', 6000); }
 }
 function stopStream() { st.stream?.getTracks().forEach(t => t.stop()); st.stream = null; $('#video').srcObject = null; }
 let lock = null;
@@ -230,11 +248,14 @@ async function wake() { // Bildschirm nur wach halten, solange man den Himmel mi
   const want = () => st.follow && st.tab === 'sky' && !document.hidden;
   if (!want()) { lock?.release().catch(() => {}); lock = null; return; }
   if (lock && !lock.released) return;
-  try { const l = await navigator.wakeLock?.request('screen'); if (want()) lock = l; else l?.release(); } catch { lock = null; }
+  try { const l = await navigator.wakeLock?.request('screen'); if (want() && (!lock || lock.released)) lock = l; else l?.release(); } catch { lock = null; }
 }
-document.addEventListener('visibilitychange', () => { if (document.hidden) { if (view.camera) stopStream(); resetAlign(true); return; } // iOS vergibt danach einen neuen Nullpunkt
+document.addEventListener('visibilitychange', () => { if (document.hidden) { stopStream(); resetAlign(true); return; } // iOS vergibt danach einen neuen Nullpunkt
   if (newVersion && !st.follow && !$('#sheet').open) { location.reload(); return; }
-  refreshSats(); swReg?.update().catch(() => {}); dirty = true; wake(); if (view.camera && st.tab === 'sky') camera(true); if (st.tab !== 'sky') render(); });
+  syncStars(); refreshSats(); swReg?.update().catch(() => {}); dirty = true; wake(); if (view.camera && st.tab === 'sky') camera(true); if (st.tab !== 'sky') render(); });
+/** In einem anderen Tab gespeicherte Sterne übernehmen, statt sie zu überschreiben */
+function syncStars() { const n = loadStars(); if (JSON.stringify(n) === JSON.stringify(st.stars)) return; st.stars = n; if (cat.n) n.forEach(prep); if (st.sel && !info(st.sel)) setSel(null); dirty = true; if (cat.n) render(); }
+addEventListener('storage', e => { if (e.key === 'sterne') syncStars(); });
 let swReg = null, newVersion = false;
 function registerSW() {
   const sw = navigator.serviceWorker; if (!sw) return; const had = !!sw.controller;
@@ -269,15 +290,17 @@ function gestures() {
 
 // ---------- Standort ----------
 function setDecl() { sens.decl = A.declination(st.loc.lat, st.loc.lon, Date.now(), cat.wmm); }
-function setLoc(l) { st.loc = l; store.set('ort', l); setDecl(); bodies = null; nightC = null; dirty = true; chip(); render(); }
+let locN = 0;
+function setLoc(l) { locN++; st.loc = l = { ...l, lat: r2(l.lat), lon: r2(l.lon) }; store.set('ort', l); setDecl(); bodies = null; nightC = null; dirty = true; chip(); render(); }
 function locate(quiet) {
   if (!navigator.geolocation) { if (!quiet) toast('Standort nicht verfügbar. Wähle eine Stadt.'); return Promise.resolve(false); }
-  return new Promise(r => navigator.geolocation.getCurrentPosition(p => { setLoc({ lat: +p.coords.latitude.toFixed(3), lon: +p.coords.longitude.toFixed(3), name: 'Mein Standort' }); r(true); },
-    () => { toast(`Standort nicht freigegeben. Ich rechne mit ${st.loc.name}.`, 4000); r(false); }, { timeout: 15000, maximumAge: 6e5 }));
+  const n = locN; // wählt man inzwischen selbst einen Ort, gilt der
+  return new Promise(r => navigator.geolocation.getCurrentPosition(p => { if (n !== locN) return r(false); setLoc({ lat: p.coords.latitude, lon: p.coords.longitude, name: 'Mein Standort' }); r(true); },
+    () => { if (n === locN) toast(`Standort nicht freigegeben. Ich rechne mit ${st.loc.name}.`, 4000); r(false); }, { timeout: 15000, maximumAge: 6e5 }));
 }
 
 // ---------- Seiten ----------
-function go(t) { st.tab = t; document.body.dataset.tab = t; wake(); if (view.camera) { if (t !== 'sky') stopStream(); else if (!st.stream) camera(true); } document.querySelectorAll('.tab').forEach(x => x.classList.toggle('on', x.id === t)); document.querySelectorAll('#nav button').forEach(b => { b.classList.toggle('on', b.dataset.tab === t); b.setAttribute('aria-current', b.dataset.tab === t ? 'page' : 'false'); }); if (t === 'sky') { Sky.resize(); dirty = true; } else render(); }
+function go(t) { st.tab = t; placeToast(); document.body.dataset.tab = t; wake(); if (view.camera) { if (t !== 'sky') stopStream(); else if (!st.stream) camera(true); } document.querySelectorAll('.tab').forEach(x => x.classList.toggle('on', x.id === t)); document.querySelectorAll('#nav button').forEach(b => { b.classList.toggle('on', b.dataset.tab === t); b.setAttribute('aria-current', b.dataset.tab === t ? 'page' : 'false'); }); if (t === 'sky') { Sky.resize(); dirty = true; } else render(); }
 const item = (o, title, sub, right = '') => `<li><button class="item" data-o='${esc(JSON.stringify(o))}'><span class="g"><b>${esc(title)}</b><span class="sm dim">${sub}</span></span><span class="r">${right}</span></button></li>`;
 const best = p => p.ok ? `<span class="good">${hm(p.t)} Uhr</span><br>${Math.round(p.alt)}° ${A.direction(p.az)}` : `<span class="dim">${{ hell: 'zu hell', nie: 'nie sichtbar', tag: 'nur am Tag', vorbei: 'vorbei', tief: `nur ${Math.round(p.alt)}° hoch` }[p.reason]}</span>`;
 const locLine = () => `<button class="btn small" data-a="loc">Standort: ${esc(st.loc.name)} · ändern</button>${tzNote()}`;
@@ -289,7 +312,7 @@ function render() { ({ mine: rMine, today: rToday, cons: rCons })[st.tab]?.(); }
 function rMine() {
   $('#mine').innerHTML = `<h1>Meine Sterne</h1>${simLine()}
   <p class="dim">So siehst du sie heute Nacht von hier aus:</p>${locLine()}
-  ${ios && !standalone ? `<div class="banner">Lege die App zuerst auf den Home-Bildschirm: Teilen-Symbol, dann „Zum Home-Bildschirm“. Sterne, die du hier in Safari speicherst, erscheinen dort nicht.</div>` : ''}
+  ${ios && !standalone ? `<div class="banner">Lege die App zuerst auf den Home-Bildschirm: Teilen-Symbol, dann „Zum Home-Bildschirm“. Sterne, die du hier in Safari speicherst, erscheinen dort nicht, und Safari kann sie nach einigen Tagen ohne Nutzung löschen.</div>` : ''}
   <ul class="list">${st.stars.map(s => { const o = { type: 'own', id: s.id }; return item(o, s.name, esc(info(o).sub), best(plan(o))); }).join('')}</ul>
   <p style="margin-top:20px"><button class="btn primary wide" data-a="add">Stern hinzufügen</button></p>`;
 }
@@ -302,7 +325,7 @@ function rToday() {
   <p class="sm dim">${n.sunset ? `Sonnenuntergang ${hm(n.sunset)}, Aufgang ${hm(n.sunrise)}. ` : ''}Ob Wolken da sind, weiß die App nicht. Fernglas und Teleskop nie in die Nähe der Sonne richten: Das kann sofort die Augen schädigen.</p>${locLine()}
   ${st.stars.length ? `<h2>Meine Sterne</h2>${rows(st.stars.map(s => { const o = { type: 'own', id: s.id }; return item(o, s.name, esc(gearOf(info(o))), best(plan(o))); }))}` : ''}
   <h2>Mond und Planeten</h2>${rows([{ type: 'moon' }, ...pl].map(o => { const f = info(o), p = plan(o); return item(o, f.title, o.type === 'moon' ? moonWord(m) : f.mag < 1 ? 'hell, mit bloßem Auge' : 'mit bloßem Auge', o.type === 'moon' ? moonTimes(p) : best(p)); }))}
-  <h2>Raumstationen: sichtbare Überflüge</h2>${(() => { const l = sats.list.filter(s => s.std < 0).flatMap(s => stationPasses(s).map(p => ({ s, p }))).sort((a, b) => a.p.from - b.p.from); return l.length ? rows(l.slice(0, 6).map(x => passRow(x.s, x.p))) + `<p class="sm dim" style="margin-top:8px">Sieht aus wie ein heller Stern, der zügig und ohne Blinken zieht.${satAge()}</p>` : `<p class="dim">In den nächsten 7 Tagen ist hier keiner bei dunklem Himmel zu sehen.${satAge()}</p>`; })()}
+  <h2>Raumstationen: sichtbare Überflüge</h2>${(() => { const l = sats.list.filter(s => s.std < 0).flatMap(s => stationPasses(s).map(p => ({ s, p }))).sort((a, b) => a.p.from - b.p.from); return l.length ? rows(l.slice(0, 6).map(x => passRow(x.s, x.p))) + `<p class="sm dim" style="margin-top:8px">Sieht aus wie ein heller Stern, der zügig und ohne Blinken zieht.${satAge()}</p>` : `<p class="dim">${sats.list.some(s => s.std < 0 && !satOld(s)) ? `In den nächsten 7 Tagen ist hier keiner bei dunklem Himmel zu sehen.${satAge()}` : OLD}</p>`; })()}
   <h2>Nebel, Haufen und Galaxien</h2>${(() => { const l = BEST.map(byId).filter(Boolean).map(d => ({ d, o: { type: 'dso', id: d.id } })).map(x => ({ ...x, p: plan(x.o) })).filter(x => x.p.ok && x.p.alt > 30).slice(0, 8); return l.length ? rows(l.map(x => item(x.o, title(x.d), `${x.d.type}. ${dsoGear(x.d)}`, best(x.p)))) : '<p class="dim">Für diese Nacht keine mehr.</p>'; })()}
   <h2>Sternbilder, die heute hoch stehen</h2>${cs.length ? rows(cs.map(x => item(x.o, x.c.de, `Beste Zeit: ${mText(x.c.v)}`, best(x.p)))) : '<p class="dim">Für diese Nacht keine mehr.</p>'}`;
 }
@@ -348,11 +371,11 @@ function detail(o) {
   ${f.own ? `<div class="acts"><button class="btn" data-a="edit">Bearbeiten</button>${isPinned(f.own) ? '' : '<button class="btn warn" data-a="del">Löschen</button>'}</div>` : ['star', 'deep'].includes(o.type) ? `<div class="acts"><button class="btn" data-a="save">${n?.official ? 'Zu meinen Sternen' : 'Benennen und speichern'}</button></div>` : ''}`);
 }
 function satDetail(f) {
-  const s = f.sat, x = satState(s, now(), st.loc.lat, st.loc.lon), l = Math.abs(Date.now() - s.epoch) < 14 * 864e5 ? stationPasses(s) : [];
+  const s = f.sat, x = satState(s, now(), st.loc.lat, st.loc.lon), l = stationPasses(s);
   sheet(`<h1>${esc(f.title)}</h1><p class="dim">${esc(f.sub)}</p><p class="big">${esc(nowLine(f.o))}.</p>
   <div class="acts"><button class="btn primary" data-a="show">Am Himmel zeigen</button></div>
-  <h2>Sichtbare Überflüge, nächste 7 Tage</h2>${l.length ? `<ul class="list">${l.slice(0, 10).map(p => passRow(s, p)).join('')}</ul>` : '<p class="dim">Keiner bei dunklem Himmel und im Sonnenlicht.</p>'}
-  <dl>${x ? `<dt>Flughöhe</dt><dd>${Math.round(x.height).toLocaleString('de-DE')} km</dd>` : ''}<dt>Umlauf</dt><dd>${Math.round(1440 / s.n)} Minuten</dd><dt>Katalog</dt><dd>NORAD ${s.id}</dd></dl>
+  <h2>Sichtbare Überflüge, nächste 7 Tage</h2>${l.length ? `<ul class="list">${l.slice(0, 10).map(p => passRow(s, p)).join('')}</ul>` : `<p class="dim">${satOld(s) ? OLD : 'Keiner bei dunklem Himmel und im Sonnenlicht.'}</p>`}
+  <dl>${x ? `<dt>Flughöhe</dt><dd>${Math.round(x.height).toLocaleString('de-DE')} km</dd>` : ''}<dt>Umlauf</dt><dd>${Math.round(1440 / s.n)} Minuten</dd><dt>Katalog</dt><dd>NORAD ${esc(s.id)}</dd></dl>
   <p class="sm dim">Für die nächsten ein bis zwei Tage meist auf Sekunden genau, danach ungenauer. Nach Bahnmanövern können Zeiten deutlich abweichen, bis neue Bahndaten geladen sind.${satAge()}</p>`);
 }
 function layerSheet() {
@@ -363,7 +386,7 @@ function layerSheet() {
 function form(init = {}) {
   const edit = init.id ? init : null; let cur = init.ra !== undefined ? { ra: init.ra, dec: init.dec } : null, neg = init.dec < 0;
   sheet(`<h1>${edit ? 'Stern bearbeiten' : 'Stern hinzufügen'}</h1>
-  <label for="fT">Koordinaten von der Urkunde</label><textarea id="fT" rows="2" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder='z. B. 18H 36M 56.3S  +38° 47&apos; 1.3"'></textarea>
+  <label for="fT">Koordinaten von der Urkunde</label><textarea id="fT" rows="2" maxlength="500" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder='z. B. 18H 36M 56.3S  +38° 47&apos; 1.3"'></textarea>
   <p class="sm dim" style="margin:6px 0 0">Tipp: Feld gedrückt halten, „Automatisch ausfüllen“ oder „Text scannen“ wählen und die Kamera auf die Urkunde halten.</p>
   <div class="six"><span>RA</span>${['H', 'M', 'S'].map((u, i) => `<div class="f"><input id="r${i}" inputmode="decimal" autocomplete="off" aria-label="Rektaszension ${['Stunden', 'Minuten', 'Sekunden'][i]}"><i>${u.toLowerCase()}</i></div>`).join('')}</div>
   <div class="six"><div class="sg"><button id="sg" type="button" aria-label="Vorzeichen der Deklination">+</button></div>${['°', '′', '″'].map((u, i) => `<div class="f"><input id="d${i}" inputmode="decimal" autocomplete="off" aria-label="Deklination ${['Grad', 'Bogenminuten', 'Bogensekunden'][i]}"><i>${u}</i></div>`).join('')}</div>
@@ -396,8 +419,9 @@ function form(init = {}) {
   $('#fName').oninput = () => { $('#fSave').disabled = !cur || (!official && !$('#fName').value.trim()); };
   $('#fSave').onclick = () => {
     const name = official || $('#fName').value.trim(); if (!cur || !name) return;
+    if (edit && isPinned(edit) && !isPinned(cur)) { toast(`Die Koordinaten von ${edit.name} sind fest eingebaut. Lege für andere einen neuen Stern an.`, 5000); return; }
     const s = prep({ id: edit?.id || 's' + Date.now().toString(36), name, note: $('#fNote').value.trim(), ra: cur.ra, dec: cur.dec, ...(deep ? { deep: true, mag: deep.mag } : {}) });
-    const dup = !edit && st.stars.find(x => (official && x.hipIdx() === s.hipIdx()) || A.sepDeg(A.vec(x.ra, x.dec), A.vec(s.ra, s.dec)) < 5 / 3600);
+    const dup = st.stars.find(x => x.id !== edit?.id && ((official && x.hipIdx() === s.hipIdx()) || A.sepDeg(A.vec(x.ra, x.dec), A.vec(s.ra, s.dec)) < 5 / 3600));
     if (dup) { toast(`Den hast du schon als „${dup.name}“ gespeichert.`); return; }
     const next = withPinned(edit ? st.stars.map(x => x.id === s.id ? s : x) : [...st.stars, s]); next.forEach(x => x.hipIdx || prep(x));
     if (!store.set('sterne', next)) { toast('Speichern hat nicht geklappt. Ist der private Modus an?', 5000); return; }
@@ -411,8 +435,9 @@ function locSheet() {
   <label for="lc">Oder Stadt wählen</label><select id="lc"><option value="">Bitte wählen</option>${Object.keys(CITIES).map(c => `<option${c === st.loc.name ? ' selected' : ''}>${c}</option>`).join('')}</select>
   <div class="row"><div><label for="la">Breite (Süd negativ)</label><input id="la" inputmode="text" value="${de(st.loc.lat, 2)}"></div><div><label for="lo">Länge (West negativ)</label><input id="lo" inputmode="text" value="${de(st.loc.lon, 2)}"></div></div>
   <div class="acts"><button class="btn wide" data-a="locset">Werte übernehmen</button></div>
-  <h2>Wie genau ist das?</h2><p class="sm dim">Berechnete Positionen: Sterne besser als 0,001°, Mond, Sonne und Planeten besser als 0,01° (gegen JPL und USNO geprüft). Satelliten hängen von frischen Bahndaten ab: Rechne mit einigen Zehntel Grad, nach ein paar Tagen mit mehr. Dicht am Horizont schwankt die Lichtbrechung mit dem Wetter um bis zu 0,1° oder mehr. Ungenau ist der Kompass im Handy: oft 5 bis 10° daneben, bei Metall mehr. Abhilfe: Mond oder hellen Stern antippen und „Kompass ausrichten“. Bist du über 50 km vom gewählten Ort entfernt, stell den Standort um.</p>
-  <h2>Kamera-Bildwinkel</h2><p class="sm dim">Nur ändern, wenn Sterne am Bildrand nicht passen, obwohl die Mitte stimmt.</p><input type="range" id="cf" min="50" max="85" step="1" value="${store.get('kameraFov', 65)}" aria-label="Kamera-Bildwinkel"><p class="sm" id="cfv">${store.get('kameraFov', 65)}°</p>
+  <h2>Wie genau ist das?</h2><p class="sm dim">Berechnete Positionen: Sterne besser als 0,001°, Mond, Sonne und Planeten besser als 0,01° (gegen JPL und USNO geprüft). Satelliten hängen von frischen Bahndaten ab: Rechne mit einigen Zehntel Grad, nach ein paar Tagen mit mehr. Dicht am Horizont schwankt die Lichtbrechung mit dem Wetter um bis zu 0,1° oder mehr. Ungenau ist der Kompass im Handy: oft 5 bis 10° daneben, bei Metall mehr. Abhilfe: nachts den Mond oder einen hellen Stern antippen und „Kompass ausrichten“. Bist du über 50 km vom gewählten Ort entfernt, stell den Standort um.</p>
+  <h2>Kamera-Bildwinkel</h2><p class="sm dim">Nur ändern, wenn Sterne am Bildrand nicht passen, obwohl die Mitte stimmt.</p><input type="range" id="cf" min="50" max="85" step="1" value="${camFov()}" aria-label="Kamera-Bildwinkel"><p class="sm" id="cfv">${camFov()}°</p>
+  <h2>Datenschutz</h2><p class="sm dim">Sterne, Notizen, Standort und Kamerabild bleiben auf deinem Gerät. Den Standort speichert die App auf etwa 1 km gerundet. Die App liegt bei GitHub Pages, neue Satellitenbahnen kommen von CelesTrak. Beide sehen dabei technisch deine IP-Adresse, wie jede Website.</p>
   <h2>Quellen</h2><p class="sm dim">Sterne: HYG v4.1 und ATHYG v3.2 mit Tycho-2 und Gaia (CC BY-SA 4.0). Nebel und Galaxien: OpenNGC (CC BY-SA 4.0). Milchstraße und Mond: NASA/Goddard Scientific Visualization Studio. Satelliten: CelesTrak; die App holt neue Bahndaten direkt von dort, dein Standort wird dabei nicht gesendet. Sternbilder: d3-celestial (BSD). Offizielle Namen: IAU-Katalog, Stand 2022. Missweisung: World Magnetic Model 2025 (NOAA). Mond und Planeten: JPL Horizons. <a href="lizenzen.txt" target="_blank" rel="noopener">Lizenzen</a></p>`);
   $('#lc').onchange = e => { const c = CITIES[e.target.value]; if (c) { setLoc({ lat: c[0], lon: c[1], name: e.target.value }); closeSheet(); } };
   $('#cf').oninput = e => { view.camFov = +e.target.value; store.set('kameraFov', view.camFov); $('#cfv').textContent = view.camFov + '°'; };
@@ -426,7 +451,9 @@ function searchSheet() {
     const r = [...own, ...pl, ...sa, ...search(q), ...ds]; $('#sl').innerHTML = r.map(x => item(x.o, x.l, esc(x.s))).join('').replaceAll('data-o=', 'data-find=') || '<li class="dim" style="padding:16px 0">Nichts gefunden.</li>'; };
   $('#sq').oninput = run; run(); $('#sq').focus();
 }
-let toastT; function toast(t, ms = 2800) { const e = $('#toast'), host = $('#sheet').open ? $('#sheet') : document.body; if (e.parentNode !== host) host.append(e); e.textContent = t; e.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => e.classList.remove('on'), ms); }
+/** Kurze Hinweise unter die Warnung setzen, nie darüber */
+function placeToast() { const e = $('#toast'), h = $('#hint'); e.style.top = st.tab === 'sky' && e.parentNode === document.body && !h.hidden ? `${Math.round(h.getBoundingClientRect().bottom + 8)}px` : ''; }
+let toastT; function toast(t, ms = 2800) { const e = $('#toast'), host = $('#sheet').open ? $('#sheet') : document.body; if (e.parentNode !== host) host.append(e); e.textContent = t; placeToast(); e.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => e.classList.remove('on'), ms); }
 
 const ACT = {
   align, close: closeSheet, unsim: () => { setSim(null); render(); }, unsel: () => setSel(null), detail: () => detail(st.sel), aim: () => aim(st.sel), uncal: () => resetAlign(), add: () => form(), loc: locSheet,
@@ -450,7 +477,7 @@ function wire() {
 }
 (async () => {
   const extra = async (f, kind, use) => { try { const r = await fetch(f); if (r.ok) use(await r[kind]()); } catch (e) { console.warn(f, e); } };
-  const more = [extra('data/ephem.bin', 'arrayBuffer', A.setEphem), extra('data/dso.json', 'json', initDso), extra('data/sats.json', 'json', d => { const s = store.get('bahnen', null), x = s && s.at > d.at ? s : d; setSats(x.rows, x.at); })];
+  const more = [extra('data/ephem.bin', 'arrayBuffer', A.setEphem), extra('data/dso.json', 'json', initDso), extra('data/sats.json', 'json', d => { const s = store.get('bahnen', null), ok = s && Array.isArray(s.rows) && s.at > d.at && s.at <= Date.now() + 36e5 && s.rows.filter(goodRow); setSats(ok?.length >= 20 ? ok : d.rows, ok?.length >= 20 ? s.at : d.at); })];
   try { await loadCatalog(); await Promise.all(more); } catch (e) { console.error(e); registerSW(); $('#loading').innerHTML = '<div>Der Sternkatalog konnte nicht geladen werden. Prüfe die Internetverbindung.<br><br><button class="btn">Neu laden</button></div>'; $('#loading button').onclick = () => location.reload(); return; }
   st.stars.forEach(prep); Object.assign(Sky.layers, store.get('ebenen', {})); const redraw = () => { dirty = true; }; onTile(redraw); initBg($('#bg'), redraw); Sky.initSky($('#canvas')); for (const w of [window, window.visualViewport]) w?.addEventListener('resize', () => { dirty = true; }); gestures(); wire(); setDecl(); Sky.lookAt(35, 180); $('#start').hidden = !touch; chip(); $('#loading').remove(); document.body.dataset.tab = 'sky'; requestAnimationFrame(frame); setTimeout(registerSW, 500); setTimeout(refreshSats, 1500);
 })();

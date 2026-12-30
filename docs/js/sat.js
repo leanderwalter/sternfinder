@@ -60,8 +60,9 @@ export function passes(s, from, days, lat, lon) {
 const DE = { 25544: ['ISS', 'Internationale Raumstation', -1.8], 48274: ['Tiangong', 'Chinesische Raumstation', -.5], 20580: ['Hubble', 'Hubble-Weltraumteleskop', 2.2] };
 export const sats = { list: [], at: 0 };
 export function setSats(rows, at) {
-  sats.at = at; sats.list = rows.map(([name, id, epoch, n, e, i, raan, argp, M, bstar]) => {
+  const list = rows.map(([name, id, epoch, n, e, i, raan, argp, M, bstar]) => {
     const d = DE[id]; return sgp4init({ id, name: d?.[0] || name.replace(/ R\/B.*/, ' (Raketenstufe)'), long: d?.[1] || (/R\/B/.test(name) ? 'Raketenstufe' : /DEB/.test(name) ? 'Trümmerteil' : 'Satellit'), std: d?.[2], top: !!d, epoch, n, e, i, raan, argp, M, bstar });
   }).filter(s => s.n * 1 > 6.4).sort((a, b) => (b.top - a.top) || (a.std ?? 9) - (b.std ?? 9) || a.id - b.id);
+  sats.list = list; sats.at = at; // erst zum Schluss: scheitert eine Zeile, bleibt der alte Stand samt Alter
 }
 export const compact = j => j.map(o => [o.OBJECT_NAME, o.NORAD_CAT_ID, Date.parse(o.EPOCH + (/[Z+]/.test(o.EPOCH) ? '' : 'Z')), o.MEAN_MOTION, o.ECCENTRICITY, o.INCLINATION, o.RA_OF_ASC_NODE, o.ARG_OF_PERICENTER, o.MEAN_ANOMALY, o.BSTAR]);
