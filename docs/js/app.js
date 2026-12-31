@@ -121,10 +121,13 @@ function frame(ts) {
   const mid = st.follow && !st.sel ? conAt(Sky.skyAt() || A.mulT(M, view.f)) : null; if (hotC !== mid?.id) { hotC = mid?.id; dirty = true; }
   dirty = Sky.draw({ M, time: ts, hot: hotC, sun, ab: bodies.ab, sunAlt, moon, sats: sa, track: sel?.sat ? satTrack(sel.sat, t) : null, cross: st.follow,
     planets: bodies.pl.map(p => ({ name: p.name, mag: p.mag, enu: A.apparent(p.v, t, lat, lon, M) })), own: st.stars.map(s => ({ id: s.id, name: s.name, i: s.hipIdx(), v: ownVec(s) })),
-    card: cardBox(), target: sel ? { enu: sel.enu ? sel.enu(t) : A.apparent(sel.v(t), t, lat, lon, M), dso: sel.dso?.id, sat: !!sel.sat, con: sel.con?.id, id: sel.own?.id } : null });
+    card: cardBox(), top: topBox(), guide: guideTo(t, M), target: sel ? { enu: sel.enu ? sel.enu(t) : A.apparent(sel.v(t), t, lat, lon, M), dso: sel.dso?.id, sat: !!sel.sat, con: sel.con?.id, id: sel.own?.id } : null });
   if (ts - cardT > 200) { cardT = ts; aimTag(mid); liveCard(); hints(); chip(); }
 }
 let hotC;
+/** Unterkante dessen, was oben über dem Himmel liegt: dort soll kein Pfeil verschwinden */
+const topBox = () => Math.max(0, ...['#hint', '#timePanel'].map(q => { const e = $(q); return e.hidden ? 0 : e.offsetTop + e.offsetHeight; }));
+const guideTo = (t, M) => { const s = st.stars.find(isPinned); return s && { id: s.id, name: s.name, enu: A.apparent(ownVec(s), t, st.loc.lat, st.loc.lon, M) }; };
 /** Beim Schwenken: Name dessen, was im Kreis steht; antippen öffnet es */
 let tagO = null;
 function aimTag(con) {
@@ -401,7 +404,7 @@ function satDetail(f) {
   <p class="sm dim">Für die nächsten ein bis zwei Tage meist auf Sekunden genau, danach ungenauer. Nach Bahnmanövern können Zeiten deutlich abweichen, bis neue Bahndaten geladen sind.${satAge()}</p>`);
 }
 function layerSheet() {
-  const L = [['art', 'Sternbild-Figuren', 'Tiere und Gestalten, auch über dem Kamerabild'], ['lines', 'Sternbildlinien'], ['names', 'Namen'], ['milky', 'Milchstraße'], ['dso', 'Nebel, Haufen, Galaxien'], ['sats', 'Satelliten', 'ISS, Tiangong und rund 150 helle Satelliten'], ['ground', 'Boden und Horizont']];
+  const L = [['guide', `Pfeil zu ${esc(st.stars.find(isPinned)?.name || PINNED.name)}`, 'Zeigt immer die Richtung, auch über dem Kamerabild'], ['art', 'Sternbild-Figuren', 'Tiere und Gestalten, auch über dem Kamerabild'], ['lines', 'Sternbildlinien'], ['names', 'Namen'], ['milky', 'Milchstraße'], ['dso', 'Nebel, Haufen, Galaxien'], ['sats', 'Satelliten', 'ISS, Tiangong und rund 150 helle Satelliten'], ['ground', 'Boden und Horizont']];
   sheet(`<h1>Anzeige</h1>${L.map(([k, t, s]) => `<label class="tog"><span>${t}${s ? `<small>${s}</small>` : ''}</span><input type="checkbox" data-l="${k}"${Sky.layers[k] ? ' checked' : ''}></label>`).join('')}<p class="sm dim" style="margin-top:14px">Zieh mit zwei Fingern auf, um näher heranzugehen: Dann erscheinen bis zu 2,5 Millionen Sterne. Schwache Sterne lädt die App dabei aus dem Internet nach und merkt sie sich.</p>`);
   document.querySelectorAll('[data-l]').forEach(e => { e.onchange = () => { Sky.layers[e.dataset.l] = e.checked; store.set('ebenen', Sky.layers); dirty = true; }; });
 }

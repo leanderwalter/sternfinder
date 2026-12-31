@@ -1,5 +1,5 @@
 // Offline-Cache. Bei jeder Änderung an den Dateien VERSION erhöhen.
-const VERSION = 'sternfinder-9', TILES = 'sf-kacheln-1';
+const VERSION = 'sternfinder-10', TILES = 'sf-kacheln-1';
 const FILES = ['./', 'index.html', 'style.css', 'manifest.webmanifest', 'js/app.js', 'js/astro.js', 'js/plan.js', 'js/catalog.js', 'js/sensors.js', 'js/sky.js', 'js/bg.js', 'js/art.js', 'js/deep.js', 'js/dso.js', 'js/sat.js',
   'data/stars.bin', 'data/names.json', 'data/constellations.json', 'data/wmm2025.json', 'lizenzen.txt', 'data/ephem.bin', 'data/dso.json', 'data/figures.json', 'data/figures.bin', 'data/sats.json', 'img/milchstrasse.jpg', 'img/mond.png', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 const fill = () => caches.open(VERSION).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'no-cache' }))));

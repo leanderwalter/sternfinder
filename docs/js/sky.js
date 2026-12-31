@@ -7,7 +7,7 @@ import { dso, title } from './dso.js';
 import { refraction, sepDeg, D2R, R2D, dot, mul, mulT, fromAltAz, altAz, norm180, PLANETS } from './astro.js';
 const { sin, cos, tan, hypot, max, min, abs, PI } = Math;
 export const view = { f: [0, 1, 0], u: [0, 0, 1], fov: 75, camera: false, camFov: 65, zoom: 1, video: null };
-export const layers = { art: true, lines: true, names: true, milky: true, dso: true, sats: true, ground: true };
+export const layers = { guide: true, art: true, lines: true, names: true, milky: true, dso: true, sats: true, ground: true };
 const COLORS = ['#a9c4ff', '#dfe8ff', '#fff6e6', '#ffdca8', '#ffb27a'];
 const DC = { g: '255,238,214', k: '255,232,178', o: '170,200,255', n: '255,120,140', r: '130,170,255', p: '110,235,215', s: '255,170,120', d: '0,0,0' };
 let spr = null, deepLim = 0, lastM = null, lastAb = [0, 0, 0], moonImg = null, cv, g, W = 0, H = 0, dpr = 1, S = 1, hits = [], r3, f3, u3;
@@ -164,14 +164,30 @@ export function draw(s) {
     text(c.de, ...p, `italic 500 ${c.rank === 1 ? 15 : 13}px ${SERIF}`, tc === c.id ? '#ffd592' : cam ? '#fff' : 'rgba(158,182,240,.9)', { center: true, a: below(c.v) ? low : 1 }); hits.push([...p, 6, { type: 'con', id: c.id }]);
   }
   stars(false);
-  // Ziel
+  // Pfeil am Rand der freien Fläche, der zum Ziel zeigt; away = Pfeil, dem er ausweicht
+  const c = s.card, seen = p => inb(p, -20) && !(c && p[1] > c.t && p[0] > c.l && p[0] < c.r);
+  const arrow = (enu, away) => {
+    const a = dot(enu, r3), b = dot(enu, view.u), n = hypot(a, b) || 1, dx = a / n, dy = -b / n;
+    const top = max(H > 480 ? 150 : 90, s.top + 24), bot = c && H > 480 ? H - c.t + 30 : H > 480 ? 250 : 90, cy = (top + H - bot) / 2, kx = (W / 2 - (dx > 0 && H <= 480 && W > H ? 190 : 40)) / (abs(dx) || 1e-6), ky = max(12, (H - top - bot) / 2) / (abs(dy) || 1e-6); let q = max(30, min(kx, ky));
+    if (away && hypot(W / 2 + dx * q - away[0], cy + dy * q - away[1]) < 80) q = max(30, q - 80);
+    const ax = W / 2 + dx * q, ay = cy + dy * q;
+    g.save(); g.translate(ax, ay); g.rotate(Math.atan2(dy, dx)); g.beginPath(); g.moveTo(20, 0); g.lineTo(-10, -13); g.lineTo(-4, 0); g.lineTo(-10, 13); g.closePath(); g.lineJoin = 'round'; g.strokeStyle = 'rgba(4,7,18,.75)'; g.lineWidth = 5; g.stroke(); g.fillStyle = '#ffc56b'; g.fill(); g.restore(); return [ax, ay];
+  };
+  let main = null;
   if (s.target) {
-    const p = project(s.target.enu), t = (s.time % 1800) / 1800, c = s.card, vis = inb(p, -20) && !(c && p[1] > c.t && p[0] > c.l && p[0] < c.r);
-    if (vis) { if (!s.target.con && !s.target.sat) { g.strokeStyle = '#ffc56b'; g.lineWidth = 2; g.beginPath(); g.arc(...p, 20, 0, 7); g.stroke(); g.globalAlpha = 1 - t; g.beginPath(); g.arc(...p, 20 + 18 * t, 0, 7); g.stroke(); g.globalAlpha = 1; } }
+    const p = project(s.target.enu), t = (s.time % 1800) / 1800;
+    if (seen(p)) { if (!s.target.con && !s.target.sat) { g.strokeStyle = '#ffc56b'; g.lineWidth = 2; g.beginPath(); g.arc(...p, 20, 0, 7); g.stroke(); g.globalAlpha = 1 - t; g.beginPath(); g.arc(...p, 20 + 18 * t, 0, 7); g.stroke(); g.globalAlpha = 1; } }
+    else main = arrow(s.target.enu);
+  }
+  // Ständiger Wegweiser zum Stern der Urkunde
+  if (s.guide && layers.guide && s.target?.id !== s.guide.id) {
+    const e = s.guide.enu, p = project(e), o = { type: 'own', id: s.guide.id };
+    if (seen(p) && p[1] > max(56, s.top) && (H < 480 || p[1] < H - 84)) { g.strokeStyle = 'rgba(4,7,18,.6)'; g.lineWidth = 5; g.beginPath(); g.arc(...p, 20, 0, 7); g.stroke(); g.strokeStyle = '#ffc56b'; g.lineWidth = 2; g.stroke(); }
     else {
-      const a = dot(s.target.enu, r3), b = dot(s.target.enu, view.u), n = hypot(a, b) || 1, dx = a / n, dy = -b / n;
-      const top = H > 480 ? 150 : 90, bot = c && H > 480 ? H - c.t + 30 : H > 480 ? 250 : 90, cy = (top + H - bot) / 2, kx = (W / 2 - 40) / (abs(dx) || 1e-6), ky = (H - top - bot) / 2 / (abs(dy) || 1e-6), q = max(30, min(kx, ky)), ax = W / 2 + dx * q, ay = cy + dy * q;
-      g.save(); g.translate(ax, ay); g.rotate(Math.atan2(dy, dx)); g.fillStyle = '#ffc56b'; g.beginPath(); g.moveTo(20, 0); g.lineTo(-10, -13); g.lineTo(-4, 0); g.lineTo(-10, 13); g.closePath(); g.fill(); g.restore();
+      const [x, y] = arrow(e, main), t = `noch ${Math.round(Math.acos(max(-1, min(1, dot(view.f, e)))) * R2D)}°${e[2] < 0 ? ', unter dem Horizont' : ''}`;
+      const line = (t, dy, font, col) => { g.font = font; const w = g.measureText(t).width, l = max(8, min(W - 8 - w, x - w / 2)); g.lineJoin = 'round'; g.lineWidth = 4; g.strokeStyle = 'rgba(4,7,18,.8)'; g.strokeText(t, l, y + dy); g.fillStyle = col; g.fillText(t, l, y + dy); return [l, l + w]; };
+      let n = s.guide.name; g.font = `600 16px ${SERIF}`; while (n.length > 2 && g.measureText(n).width > 150) n = n.replace(/…$/, '').slice(0, -1) + '…';
+      const a = line(n, 30, `600 16px ${SERIF}`, '#ffd592'), b = line(t, 47, `500 12px ${SANS}`, '#fff'); hits.push([x, y, -9, o, [min(a[0], b[0], x - 22), y - 22, max(a[1], b[1], x + 22), y + 56]]);
     }
   }
   if (s.cross) { g.strokeStyle = 'rgba(255,255,255,.35)'; g.lineWidth = 1; g.beginPath(); g.arc(W / 2, H / 2, 26, 0, 7); g.stroke(); }
